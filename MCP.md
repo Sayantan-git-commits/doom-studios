@@ -130,6 +130,8 @@ never in a file here. If the Studio uses `DOOM_STUDIO_DATA`, give the MCP server
 | --- | --- | --- |
 | `video_guide` | `GET options` | How a project is written, the cutting tools, the effect groups |
 | `find_video_effects` | `GET options` | Search transitions, entrances, loops, camera moves, text animations, looks, shapes |
+| `find_scenes`, `use_scene` | `POST scene` | Ready animated scenes: search them, get one as clips to change |
+| `check_video` | `POST check` | The film check: what is wrong and how to mend it, before rendering |
 | `list_video_media`, `add_video_media` | `GET media`, `POST upload` | The media library |
 | `search_music`, `use_music` | `GET music/search`, `POST music/take` | Openly licensed music and sound effects, with credit |
 | `make_music` | `POST music` | New music of an exact length in 12 moods |

@@ -1,0 +1,19 @@
+Ready scenes of Doom Studios
+
+The folders in scenes/library come from the HyperFrames registry by HeyGen
+(github.com/heygen-com/hyperframes, commit 155c3e85d7187aedfee7138bfbbde2424ca00577).
+They are used under the Apache License 2.0, in scenes/LICENSE. Each folder's registry-item.json names its
+author and its licence. Exceptions:
+
+- MIT: avatar-match-cut, converge-to-mark, kinetic-center-build, mark-to-wordmark
+- MIT and OFL-1.1: caret-swap
+- OFL-1.1: weight-wave
+- Apache-2.0 and MIT: the shader scenes; see lib/shaders.THIRD-PARTY-LICENSES.txt in their folders
+
+Licence files for fonts, GSAP, three.js, pictures and sounds stay in the folder that uses them.
+
+Changes: the files are unchanged. Doom Studios turns them into its own compositions when one is opened
+(libs/composition/from-hyperframes.js). The posters in scenes/posters are frames drawn by Doom Studios.
+
+Names, logos and app designs shown in some scenes belong to their owners. HyperFrames and HeyGen are not
+connected with Doom Studios.

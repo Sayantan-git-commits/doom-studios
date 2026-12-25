@@ -7,6 +7,7 @@ from __future__ import annotations
 
 import base64
 import json
+import re
 import subprocess
 import sys
 import threading
@@ -20,7 +21,7 @@ from studio_video import VideoError
 
 ROOT = Path(__file__).resolve().parent
 MAX_WAITING = 8
-LIMIT = {'render': 3 * 3600, 'edit': 1800, 'still': 180, 'catalog': 60, 'template': 60}
+LIMIT = {'render': 3 * 3600, 'edit': 1800, 'check': 900, 'scene': 120, 'still': 180, 'catalog': 60, 'template': 60}
 SOURCES = ('libs/composition/manifest.js', 'video-pro.js', 'video-cuts.js', 'video-transitions.js', 'video-fx.js', 'video-project.js', 'video-text.js', 'video-text-designs.js', 'lib3d/studio3d.js')
 _jobs: dict[str, dict[str, Any]] = {}
 _lock = threading.Lock()
@@ -76,6 +77,20 @@ def edit(project: Any, steps: Any, base: str, token: str = '') -> dict[str, Any]
         raise VideoError('Send "steps": a list of 1 to 50 edits, each with an "op".')
     with _turn:
         return _browse({'kind': 'edit', 'project': _check(project), 'steps': steps, 'base': base, 'token': token})
+
+
+def check(project: Any, base: str, token: str = '') -> dict[str, Any]:
+    """The film check: {ok, seconds, findings}."""
+    with _turn:
+        return _browse({'kind': 'check', 'project': _check(project), 'base': base, 'token': token})
+
+
+def scene(name: Any, base: str, token: str = '') -> dict[str, Any]:
+    """One ready scene as clips for a project, with its pictures and sounds in the media library."""
+    if not isinstance(name, str) or not re.fullmatch(r'[a-z0-9][a-z0-9-]{0,79}', name):
+        raise VideoError('Name a scene from the list of scenes.')
+    with _turn:
+        return _browse({'kind': 'scene', 'name': name, 'base': base, 'token': token})
 
 
 def template(template_id: Any, texts: Any, shape: Any, base: str, token: str = '') -> dict[str, Any]:
@@ -149,7 +164,7 @@ def catalog(base: str, token: str = '') -> dict[str, Any]:
 START = """job => { window.out = null; window.step = { step: 'Getting ready', progress: 0 };
   const V = window.DoomVideo;
   const tell = (step, k) => { const was = window.step.progress; window.step = { step, progress: k == null ? was : step.startsWith('Encoding') ? .9 + .1 * k : .9 * k }; };
-  (job.kind === 'still' ? V.still(job.project, job.at) : job.kind === 'catalog' ? V.catalog() : job.kind === 'edit' ? V.edit(job.project, job.steps) : job.kind === 'template' ? Promise.resolve().then(() => V.template(job.id, job.opts)) : V.renderProject(job.project, tell, job.opts || {}))
+  (job.kind === 'still' ? V.still(job.project, job.at) : job.kind === 'catalog' ? V.catalog() : job.kind === 'edit' ? V.edit(job.project, job.steps) : job.kind === 'check' ? V.check(job.project, (s, p) => tell(s, p)) : job.kind === 'scene' ? V.scene(job.name) : job.kind === 'template' ? Promise.resolve().then(() => V.template(job.id, job.opts)) : V.renderProject(job.project, tell, job.opts || {}))
     .then(value => { window.out = { value }; }, e => { window.out = { error: String(e.message || e) }; }); }"""
 
 

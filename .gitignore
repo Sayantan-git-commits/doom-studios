@@ -49,3 +49,6 @@ data/
 # Pictures and films the checks make
 Riya/
 qa/
+
+# The ready scenes keep all of their files, whatever the folders are called
+!scenes/library/**

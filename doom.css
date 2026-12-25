@@ -1,0 +1,86 @@
+/* The look of Doom, on every page. Loaded last.
+   Colours are his: mask black, coat oxblood, eyes amber, clapper cream. Cut corners are the facets of the mask;
+   the slanted stripes are his crown. Amber still means only "selected" or "go". Interface only, never in an export. */
+:root,[data-theme="dark"]{
+ --ink:#f7ecd8;--muted:#ab9f94;--line:#2c2326;--border:#2c2326;
+ --paper:#100d10;--surface:#100d10;--soft:#171216;--raised:#211a1e;--hover:#33232a;
+ --accent:#ffa54d;--blue:#ffa54d;--accent-ink:#1a0c04;--accent-soft:#3a1216;--accent-line:#7c2a2c;
+ --workspace:#070507;--dot:rgba(255,165,77,.13);--coat:#6b141c;--cream:#f7ecd8;--stripe:#100d10;
+}
+[data-theme="light"]{
+ --ink:#1d1216;--muted:#6b5a58;--line:#dccfc4;--border:#dccfc4;
+ --paper:#fbf6ec;--surface:#fbf6ec;--soft:#f3eadb;--raised:#eee3d2;--hover:#e5d6c2;
+ --accent:#8f1d24;--blue:#8f1d24;--accent-ink:#fff6e8;--accent-soft:#f3d9cd;--accent-line:#d3a094;
+ --workspace:#ddd0be;--dot:rgba(94,20,27,.2);--coat:#6b141c;--cream:#f7ecd8;--stripe:#1d1216;
+}
+
+/* The crown runs along the top of the Studio. */
+.topbar{position:relative;border-bottom:0;margin-bottom:7px;overflow:visible}
+.topbar::after{content:"";position:absolute;left:0;right:0;top:100%;height:7px;background:repeating-linear-gradient(118deg,var(--cream) 0 22px,var(--stripe) 22px 44px);pointer-events:none}
+.brand span,.auth-brand span{font-family:'Studio Headline','Anton','Arial Narrow',sans-serif;font-weight:400;font-size:19px;letter-spacing:.02em;text-transform:uppercase}
+.brand span i{font-style:normal}.brand b,.auth-brand b{font-weight:400;color:var(--accent)}
+.studio-logo{width:46px;height:46px}
+
+/* Facets instead of round corners, on the things you press to go. */
+button.primary,.topbar .split .primary,.topbar button.primary,.vpanel button.accent,.auth-submit-btn,.vplay{border-radius:0!important;clip-path:polygon(9px 0,100% 0,100% calc(100% - 9px),calc(100% - 9px) 100%,0 100%,0 9px)}
+.topbar .split .primary{clip-path:polygon(9px 0,100% 0,100% 100%,0 100%,0 9px)}
+button.primary:focus-visible,.vpanel button.accent:focus-visible,.auth-submit-btn:focus-visible,.vplay:focus-visible{outline:2px solid var(--accent-ink);outline-offset:-5px}
+.vplay:focus-visible{outline-color:var(--accent)}
+.topbar .mode-switch,.topbar .mode-switch a{border-radius:0}
+.topbar .mode-switch a[aria-current="page"],[data-theme="light"] .topbar .mode-switch a[aria-current="page"]{background:var(--coat);color:#fff1de}
+
+/* Panel names are title cards. */
+.vpanel h2,.vmodalcard h2,dialog h2{font-family:'Studio Headline','Anton','Arial Narrow',sans-serif;font-weight:400;font-size:25px;line-height:1.1;letter-spacing:.01em;text-transform:uppercase}
+
+/* What is chosen carries the play mark of his eye. */
+.vtabs button[aria-selected="true"],.tabs button[aria-selected="true"],.tabs button.active{position:relative;background:var(--accent-soft);border-radius:0}
+.vtabs button[aria-selected="true"]::before,.tabs button[aria-selected="true"]::before,.tabs button.active::before{content:"";position:absolute;left:-1px;top:50%;width:8px;height:14px;translate:0 -50%;background:var(--accent);clip-path:polygon(0 0,100% 50%,0 100%)}
+
+/* Doom at work: his crown claps while you wait. */
+.vbusybar i,.vtoast::before{flex:none}
+.vbusybar i{width:44px!important;height:44px!important;border:0!important;border-radius:0!important;background:url(doom-mark-rise.webp?v=3) 0 0/44px 3080px no-repeat!important;animation:doom-clap 2.2s steps(69) infinite alternate!important}
+@keyframes doom-clap{from{background-position:0 0}to{background-position:0 -3036px}}
+.vempty{display:grid;justify-items:center;gap:10px}
+.vempty::before{content:"";width:64px;height:64px;background:url(doom-mark.webp?v=3) center/contain no-repeat;opacity:.55}
+.doom-says{position:absolute;inset:0;display:grid;place-content:center;justify-items:center;gap:4px;text-align:center;pointer-events:none;z-index:2;padding:16px}
+.doom-says img{width:min(150px,22vh);height:auto}
+.doom-says strong{font:400 clamp(20px,2.4vw,30px)/1.05 'Studio Headline','Anton','Arial Narrow',sans-serif;text-transform:uppercase;color:var(--cream)}
+.doom-says span{color:#b9aca0;max-width:30ch;font-size:13px}
+.doom-says[hidden]{display:none}
+.vmodalcard{border-radius:0;clip-path:polygon(18px 0,100% 0,100% calc(100% - 18px),calc(100% - 18px) 100%,0 100%,0 18px)}
+
+/* Ready scenes: the picture is the card. */
+.vscenegrid .v3dcard{padding:0 0 8px;overflow:hidden;border-radius:0;text-align:left;justify-content:flex-start;min-height:0}
+.vscenegrid .pv{height:88px;border-radius:0;background:#000}
+.vscenegrid .pv img{width:100%;height:88px;max-height:88px;object-fit:cover}
+.vscenegrid span{padding:0 6px}.vscenegrid .pv{padding:0}
+
+/* His poster: black and oxblood on the amber of his eyes. */
+.auth-overlay{background:#f2973a}
+.auth-overlay::before{content:"";position:fixed;left:0;right:0;bottom:0;height:52px;background:repeating-linear-gradient(118deg,#f7ecd8 0 74px,#100d10 74px 148px)}
+.auth-poster{translate:0 -2.4%;width:min(100vw - var(--auth-col) - var(--auth-gap) - 16px,94dvh)}
+.auth-showcase button{bottom:66px;color:#2a1108}
+.auth-showcase button:hover{background:rgba(26,12,4,.14);color:#1a0c04}
+.auth-main{border-radius:0;clip-path:polygon(26px 0,100% 0,100% calc(100% - 26px),calc(100% - 26px) 100%,0 100%,0 26px)}
+.auth-card h1{font-family:'Studio Headline','Anton','Arial Narrow',sans-serif;font-weight:400;font-size:44px;line-height:1.05;letter-spacing:.005em;text-transform:uppercase}
+#authOverlay .auth-field input{border-radius:0}
+.buffering-card{border-color:var(--coat)}
+
+@media(prefers-reduced-motion:reduce){.vbusybar i{animation:none!important}}
+
+/* Film check. */
+.vfindings{max-height:min(62vh,560px);overflow:auto;display:flex;flex-direction:column;gap:8px}.vfindings>*{flex:none}
+.doom-says.small{position:static;transform:none;width:auto;padding:4px 0 10px;text-align:center}
+.doom-says.small img{width:72px;height:auto}
+.vfinding{display:grid;grid-template-columns:auto 1fr;gap:3px 10px;align-items:baseline;text-align:left;padding:11px 12px;border-radius:0;background:var(--raised);border:0;border-left:4px solid var(--muted);white-space:normal;height:auto;justify-content:start}
+.vfinding i{font-style:normal;font-size:11px;font-weight:700;color:var(--muted)}
+.vfinding b{font-size:13px;font-weight:600;line-height:1.4}
+.vfinding span{grid-column:2;font-size:12px;color:var(--muted);line-height:1.4}
+.vfinding.error{border-left-color:#ff5a4d}.vfinding.error i{color:#ff7a6f}
+.vfinding.warning{border-left-color:var(--accent)}.vfinding.warning i{color:var(--accent)}
+[data-theme="light"] .vfinding.error i{color:#b3261e}
+.vmodal [hidden]{display:none!important}
+input[type=radio],input[type=checkbox]{accent-color:var(--accent)}
+/* The empty stage: his words on his own dark plate, so they read over any stage and theme. */
+.doom-says:not(.small){inset:auto;left:50%;top:50%;transform:translate(-50%,-50%);width:max-content;max-width:min(320px,92%);max-height:96%;padding:16px 26px 20px;background:#0e0c10;clip-path:polygon(16px 0,100% 0,100% calc(100% - 16px),calc(100% - 16px) 100%,0 100%,0 16px)}
+.doom-says.small strong{color:inherit}.doom-says.small span{color:var(--muted)}

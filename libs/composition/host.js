@@ -110,7 +110,7 @@
       r.error = d.error;
       if (r.status === 'loading') r.onFatal(d.error);
       else { r.status = 'error'; tell(r); }
-    } else if (['frame','updated','failed'].includes(d.type)) {
+    } else if (['frame','updated','words','failed'].includes(d.type)) {
       const p = r.pending.get(d.req);
       if (!p) { d.bitmap?.close?.(); return; }
       r.pending.delete(d.req);
@@ -181,6 +181,13 @@
     return job;
   }
 
+  /** The words a page shows at time t, for the film check. A canvas scene has none. */
+  function words(clip, t, opts) {
+    const r = get(clip, opts), job = r.queue.then(() => r.ready).then(() => { if (r.error) throw Error(describe(r.error)); return ask(r, {type:'words',t}); }).then(d => d.lines);
+    r.queue = job.catch(() => {});
+    return job;
+  }
+
   /** For the preview: the newest picture there is, and a request for time t if it is not that one. */
   function peek(clip, t, opts, redraw) {
     const r = get(clip, opts);
@@ -223,5 +230,5 @@
   }
   function tell(r) { for (const fn of listeners) try { fn(r.id); } catch (_) {} }
 
-  root.DoomCompositions = { get, frame, peek, dispose, prune, info, srcdoc, buildKey, onChange: fn => listeners.add(fn), mapTime: C.mapTime };
+  root.DoomCompositions = { get, frame, words, peek, dispose, prune, info, srcdoc, buildKey, onChange: fn => listeners.add(fn), mapTime: C.mapTime };
 })(window);

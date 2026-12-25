@@ -8,7 +8,7 @@
   const SCHEMA = 1;
   const DEPS = {
     three: 'three.js r170 as the module "three", and its addons as "three/addons/…" (GLTFLoader, SkeletonUtils, OrbitControls is not useful here)',
-    gsap: 'GSAP 3.12 as window.gsap; its root timeline is driven by the Studio clock',
+    gsap: 'GSAP 3.15 as window.gsap; its root timeline is driven by the Studio clock',
   };
   const CAPTURE = ['canvas', 'dom'];
   const LIMITS = { source: 400 * 1024, html: 200 * 1024, css: 100 * 1024, assets: 60, embedded: 2 * 1024 * 1024, side: [16, 3840], duration: [0.04, 900], params: 64 };

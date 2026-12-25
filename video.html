@@ -12,6 +12,7 @@
 <link rel="stylesheet" href="video-editor.css?v=20261224-page">
 <script type="importmap">{"imports":{"three":"./lib3d/vendor/three/build/three.module.js","three/addons/":"./lib3d/vendor/three/examples/jsm/"}}</script>
 <style>.vscenes-title{margin:10px 0 6px;font-size:13px}.vscenes{display:grid;grid-template-columns:1fr 1fr;gap:6px;margin-bottom:10px}.vscenes button{min-height:40px;font-size:12px}</style>
+<style>@font-face{font-family:"Studio Headline";src:url(fonts/StudioHeadline.ttf);font-display:swap}</style><link rel="stylesheet" href="doom.css?v=1">
 </head>
 <body>
 <header class="topbar">
@@ -26,6 +27,7 @@
     
     
     <details class="menu" id="fileMenu"><summary>File</summary><div class="menu-panel"><button id="newBtn" title="Start a new video"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 3h9l4 4v14H6zM14 3v5h5M12 11v6M9 14h6"/></svg><span>New video</span></button><button id="openBtn" title="Open a saved .video.json project"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 8V5h6l2 3h10v12H3zM3 11h18"/></svg><span>Open project file</span></button><button id="saveBtn" title="Download this project as .video.json"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 3h12l4 4v14H3V3zM7 3v6h10V3M7 21v-8h10v8"/></svg><span>Save project file</span></button><hr><button id="themeToggle" type="button">Light mode</button><button id="signOutBtn" type="button">Sign out</button></div></details>
+    <button id="checkBtn" title="Doom watches the film and says what to fix"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M2.5 12S6 5.5 12 5.5 21.5 12 21.5 12 18 18.5 12 18.5 2.5 12 2.5 12zM12 9.2a2.8 2.8 0 1 1 0 5.6 2.8 2.8 0 0 1 0-5.6z"/></svg><span>Check film</span></button>
     <button id="exportBtn" class="primary" title="Render an MP4"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3v12m-4-8 4-4 4 4M4 14v7h16v-7"/></svg><span>Export MP4</span></button>
   </div>
   <input id="openFile" type="file" accept=".json,application/json" hidden>
@@ -35,6 +37,7 @@
   <aside class="vlib" aria-label="Library">
     <div class="vtabs" role="tablist">
       <button role="tab" data-tab="media" aria-selected="true"><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="5" width="18" height="14" rx="2"/><path d="m10 9 5 3-5 3z"/></svg>Media</button>
+      <button role="tab" data-tab="scenes" aria-selected="false"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 10h16v10H4zM4 10l-.8-3.6 15.6-3.6.8 3.6zM8.5 5.2l2.6 3.4M13.5 4l2.6 3.4"/></svg>Scenes</button>
       <button role="tab" data-tab="tpl" aria-selected="false"><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="3" width="8" height="8" rx="1.5"/><rect x="13" y="3" width="8" height="8" rx="1.5"/><rect x="3" y="13" width="8" height="8" rx="1.5"/><rect x="13" y="13" width="8" height="8" rx="1.5"/></svg>Templates</button>
       <button role="tab" data-tab="cut" aria-selected="false"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 3a3 3 0 1 1 0 6 3 3 0 0 1 0-6zM6 15a3 3 0 1 1 0 6 3 3 0 0 1 0-6zM20 4 8 16M14.5 14.5 20 20M8 8l4 4"/></svg>Cut</button>
       <button role="tab" data-tab="fx" aria-selected="false"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3l1.8 5.2L19 10l-5.2 1.8L12 17l-1.8-5.2L5 10l5.2-1.8zM19 16l.8 2.2L22 19l-2.2.8L19 22l-.8-2.2L16 19l2.2-.8z"/></svg>Effects</button>
@@ -56,6 +59,14 @@
       <div id="uploadStatus" class="vstatus" hidden></div>
       <div class="vfilter"><button data-filter="all" class="on">All</button><button data-filter="video">Video</button><button data-filter="image">Images</button><button data-filter="audio">Audio</button><button data-filter="model">3D</button></div>
       <div id="mediaGrid" class="vgrid"></div>
+    </section>
+    <section data-panel="scenes" class="vpanel" hidden>
+      <h2>Ready scenes</h2>
+      <input id="sceneFind" class="vsearch" type="search" placeholder="Search: chart, captions, 3D, logo" aria-label="Search ready scenes">
+      <div id="sceneKinds" class="vfilter"></div>
+      <p id="sceneCount" class="vhint" aria-live="polite"></p>
+      <div id="sceneGrid" class="v3dgrid vscenegrid"></div>
+      <button id="sceneMore" class="vwide" hidden>Show more</button>
     </section>
     <section data-panel="cut" id="cutPanel" class="vpanel" hidden>
       <h2>Cut and repair</h2>
@@ -145,7 +156,7 @@
 
   <section class="vstage" aria-label="Preview">
     <div class="stage-toolbar"><span class="tag">Preview</span><span id="stageDim" class="stage-dim"></span><span class="vspacer"></span><label class="vsmall">Quality <select id="previewQuality"><option value="0.5">Half</option><option value="1">Full</option><option value="0.33">Third</option></select></label></div>
-    <div id="stageWrap" class="vstagewrap"><canvas id="preview" aria-label="Video preview"></canvas></div>
+    <div id="stageWrap" class="vstagewrap"><canvas id="preview" aria-label="Video preview"></canvas><div class="doom-says" id="doomSays"><img src="doom-mark.webp?v=3" alt=""><strong>Doom wants a film</strong><span>Pick a ready scene, a template, or add your own clip.</span></div></div>
     <div class="vtransport">
       <button id="toStart" title="Go to start (Home)" aria-label="Go to start"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 5v14M18 5 9 12l9 7z"/></svg></button>
       <button id="playBtn" class="vplay" title="Play / pause (Space)" aria-label="Play"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="m7 4 13 8-13 8z"/></svg></button>
@@ -181,6 +192,13 @@
   </div>
 </section>
 
+<div id="checkDialog" class="vmodal" hidden>
+  <div class="vmodalcard" role="dialog" aria-modal="true" aria-labelledby="checkTitle">
+    <h2 id="checkTitle">Film check</h2>
+    <div id="checkBody" class="vfindings"></div>
+    <div class="vmodalactions"><button id="checkClose" class="primary">Close</button></div>
+  </div>
+</div>
 <div id="exportDialog" class="vmodal" hidden>
   <div class="vmodalcard" role="dialog" aria-modal="true" aria-labelledby="exportTitle">
     <h2 id="exportTitle">Export MP4</h2>
@@ -203,12 +221,13 @@
 <script src="libs/composition/manifest.js?v=4"></script>
 <script src="libs/composition/speech.js?v=1"></script>
 <script src="libs/composition/tree.js?v=2"></script>
-<script src="libs/composition/host.js?v=4"></script>
-<script src="libs/composition/from-hyperframes.js?v=1"></script>
+<script src="libs/composition/host.js?v=5"></script>
+<script src="libs/composition/from-hyperframes.js?v=2"></script><script src="scene-library.js?v=1"></script>
 <script src="composition-commands.js?v=1"></script>
 <script src="compositions/examples.js?v=2"></script>
 <script src="video-project.js?v=20261224-page"></script>
-<script src="video-editor.js?v=20261224-page"></script>
+<script src="video-editor.js?v=20261226-doom"></script>
+<script src="video-check.js?v=1"></script>
 <script src="video-panels.js?v=20261220-scenes"></script>
 <script type="module">
 import * as Studio3D from './lib3d/studio3d.js';

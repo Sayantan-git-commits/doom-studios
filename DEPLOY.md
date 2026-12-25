@@ -4,24 +4,8 @@ The Studio runs the same on Linux as on Windows. This page lists what a server i
 
 ## Image
 
-```dockerfile
-FROM python:3.12-slim
-RUN apt-get update && apt-get install -y --no-install-recommends \
-      ffmpeg espeak-ng fonts-noto-core fonts-noto-cjk fonts-noto-color-emoji ca-certificates curl \
-    && rm -rf /var/lib/apt/lists/*
-COPY --from=node:22-slim /usr/local/bin/node /usr/local/bin/node
-WORKDIR /app
-COPY requirements-studio.txt .
-RUN pip install --no-cache-dir torch --index-url https://download.pytorch.org/whl/cpu \
-    && pip install --no-cache-dir -r requirements-studio.txt \
-    && python -m playwright install --with-deps chromium
-COPY . .
-RUN python fetch_models.py --captions --voices && python install_fonts.py
-ENV DOOM_STUDIO_HOST=0.0.0.0 DOOM_STUDIO_PORT=8770 DOOM_STUDIO_DATA=/data U2NET_HOME=/app/models/u2net
-RUN python -c "import rembg; rembg.new_session('u2net')"
-EXPOSE 8770
-CMD ["python", "studio_server.py"]
-```
+The `Dockerfile` in this folder is the image; `deploy/compose.yml` runs it with Caddy for https.
+Oracle's free server, step by step: [deploy/ORACLE.md](deploy/ORACLE.md).
 
 - Debian's ffmpeg has libvpx and libopus, which video cutouts need (VP9 with transparency).
 - `fetch_models.py` checks each file's checksum. Without `--captions`, automatic captions are off;
@@ -58,6 +42,6 @@ there). `studio_health` → `pro_tools` lists what works and what does not.
 - One server process: who is looking at a shared design is kept in memory.
 - Passwords are kept as scrypt hashes, and eight wrong tries lock that sign-in for 15 minutes.
 - Sign-ups are closed after the owner's account. `DOOM_STUDIO_SIGNUPS=open` opens them.
-- No limit on wrong passwords yet, and anyone can create an account.
+- A hosted Studio never draws an export itself: the browser that has it open does, and it needs https for that.
 - Nothing deletes old renders or uploads: watch the size of the data volume.
 - Check: `python studio_mcp.py` tools against the deployed address with a test account.

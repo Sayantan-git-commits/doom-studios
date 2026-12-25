@@ -73,6 +73,8 @@ OPEN_PAGES = {'index.html', 'video.html'}
 # Pages for search engines: the address asked for, and the one that is named as the real one.
 SEARCH_PAGES: dict[str, str] = {}
 OPEN_TYPES = {'.js', '.css', '.ttf', '.woff', '.woff2', '.ico'}
+# Files of the ready-made scenes. Their pages are read as text by the editor and never opened as pages of the Studio.
+SCENE_TYPES = {'.json', '.html', '.jpg', '.jpeg', '.png', '.webp', '.svg', '.glb', '.hdr', '.bin', '.wav', '.mp3'}
 PRIVATE_FOLDERS = {'__pycache__', 'node_modules', 'deploy', 'skills', 'data', 'mcp-output', 'qa', 'deliverables', 'video-media', 'video-exports', 'voices'}
 
 
@@ -495,6 +497,10 @@ class Handler(SimpleHTTPRequestHandler):
         if self._may_send_file():
             super().do_GET()
 
+    def guess_type(self, path):
+        folder = ROOT / 'scenes'
+        return 'text/plain; charset=utf-8' if Path(path).suffix.lower() == '.html' and Path(path).resolve().is_relative_to(folder) else super().guess_type(path)
+
     def _may_send_file(self) -> bool:
         if urlparse(self.path).path == '/':
             self.path = '/index.html'
@@ -504,7 +510,8 @@ class Handler(SimpleHTTPRequestHandler):
         name, ext = (parts or ['.'])[-1], file.suffix.lower()
         private = any(part.startswith('.') or part in PRIVATE_FOLDERS for part in parts) or (studio_paths.DATA != ROOT and file.is_relative_to(studio_paths.DATA))
         # Fonts that belong to Windows may be used on the computer they came with, not handed out by a server.
-        if private or ext not in SAFE_STATIC_EXTENSIONS or name in WINDOWS_FONTS:
+        scene = parts[0] == 'scenes' and ext in SCENE_TYPES
+        if private or not (ext in SAFE_STATIC_EXTENSIONS or scene) or name in WINDOWS_FONTS:
             self.send_error(403, 'Access to this file type is forbidden.')
             return False
         if not (ext in OPEN_TYPES or len(parts) == 1 and (name in OPEN_PAGES or name.startswith(('doom-mark', 'auth-', 'landing-')))) and not self._user():
@@ -974,6 +981,10 @@ class Handler(SimpleHTTPRequestHandler):
                 self.send_header('Content-Length', str(len(picture)))
                 self.end_headers()
                 self.wfile.write(picture)
+            elif path == '/api/video/check':
+                self._json(studio_render.check(body.get('project'), self._own_address(), self._extract_token() or ''))
+            elif path == '/api/video/scene':
+                self._json(studio_render.scene(body.get('name'), self._own_address(), self._extract_token() or ''))
             elif path == '/api/video/edit':
                 self._json(studio_render.edit(body.get('project'), body.get('steps'), self._own_address(), self._extract_token() or ''))
             elif path == '/api/video/render':

@@ -1,0 +1,21 @@
+# The Studio, and Caddy in front of it for https. Settings come from deploy/.env, which setup.sh writes on the server.
+name: doom
+services:
+  studio:
+    build: ..
+    restart: unless-stopped
+    init: true
+    shm_size: 1gb            # Chromium needs more than Docker's 64 MB
+    env_file: .env
+    volumes: [data:/data]
+    logging: {driver: json-file, options: {max-size: 10m, max-file: "3"}}
+  caddy:
+    image: caddy:2
+    restart: unless-stopped
+    depends_on: [studio]
+    ports: ["80:80", "443:443"]
+    environment: ["SITE=${SITE}"]
+    volumes: ["./Caddyfile:/etc/caddy/Caddyfile:ro", caddy:/data]
+volumes:
+  data:
+  caddy:

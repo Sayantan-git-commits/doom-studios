@@ -20,7 +20,7 @@ function within(host, run) {
 
 export default function hyperframes(project, params = {}) {
   const comps = [], timed = [], scripts = [], values = [];
-  let count = 0;
+  let count = 0, hosts = 0, set = {};
   window.__timelines = {}; window.__hf = { buildReady: {} };
 
   function variables(el, given) {
@@ -34,7 +34,7 @@ export default function hyperframes(project, params = {}) {
   }
   function style(text) { const s = document.createElement('style'); s.textContent = text; document.head.append(s); }
   function take(from) { // scripts run later, in order; sound is on the Studio's timeline
-    const js = []; for (const s of from.querySelectorAll('script')) { js.push({ code: s.textContent, module: s.type === 'module' }); s.remove(); }
+    const js = []; for (const s of from.querySelectorAll('script')) { js.push({ code: s.textContent, module: s.type === 'module', lib: s.dataset.lib }); s.remove(); }
     for (const a of from.querySelectorAll('audio')) a.remove();
     return js;
   }
@@ -49,11 +49,12 @@ export default function hyperframes(project, params = {}) {
       const id = `hf-scene-${++count}`; if (root.id === 'root' || !root.id) root.id = id;
       const js = take(part);
       for (const s of part.querySelectorAll('style')) { style(scoped(s.textContent, root.id)); s.remove(); }
-      if (getComputedStyle(host).position === 'static') host.style.position = 'absolute';
-      if (!host.style.inset) { host.style.left ||= '0'; host.style.top ||= '0'; }
+      const seat = getComputedStyle(host), auto = side => seat[side] === 'auto' && !host.style.inset; // the page's own place for it stays
+      if (seat.position === 'static') { const x = auto('left') && auto('right'), y = auto('top') && auto('bottom'); host.style.position = 'absolute'; if (!/flex|grid/.test(getComputedStyle(host.parentElement).display)) { if (x) host.style.left = '0'; if (y) host.style.top = '0'; } }
       host.style.width ||= num(host.dataset.width, project.width) + 'px'; host.style.height ||= num(host.dataset.height, project.height) + 'px';
       host.append(root);
       let given = {}; try { given = JSON.parse(host.getAttribute('data-variable-values') || '{}'); } catch (_) {}
+      if (!comp.parent) { const at = hosts++, front = at ? `s${at + 1}-` : ''; for (const p of project.settings || []) if (p.id.startsWith(front) && set[p.id] !== undefined && set[p.id] !== p.default) given[p.id.slice(front.length)] = set[p.id]; }
       const own = variables(doc.documentElement.hasAttribute('data-composition-variables') ? doc.documentElement : root, given); bind(root, own);
       mount({ id: host.getAttribute('data-composition-id') || root.getAttribute('data-composition-id'), host, root, parent: comp }, own);
       for (const j of js) scripts.push([{ ...j, code: j.code.replace(/#root(?![\w-])/g, '#' + root.id) }, own, host]);
@@ -69,28 +70,41 @@ export default function hyperframes(project, params = {}) {
   return {
     async setup(ctx) {
       for (const [family, file, d] of project.fonts) ctx.loadFont(family, file, d);
+      for (const p of project.settings || []) ctx.registerParameter(p);
+      const given = { ...params }; for (const p of project.settings || []) given[p.id] = ctx.params[p.id];
+      set = given;
       const doc = new DOMParser().parseFromString(DOOM.link(project.index), 'text/html'), js = take(doc);
       for (const at of doc.documentElement.attributes) document.documentElement.setAttribute(at.name, at.value);
       for (const at of doc.body.attributes) document.body.setAttribute(at.name, at.value);
       style('*{font-optical-sizing:none}'); for (const s of doc.querySelectorAll('style')) { style(s.textContent); s.remove(); }
+      if (!project.settings?.length) { // no settings of its own: the words written in the page can be changed
+        const words = [...doc.body.querySelectorAll('*')].filter(e => !e.children.length && !/^(STYLE|SCRIPT|TEMPLATE|TITLE)$/.test(e.tagName) && /\p{L}|\d/u.test(e.textContent) && e.textContent.trim().length < 200).slice(0, 24);
+        words.forEach((e, i) => { const was = e.textContent.trim().replace(/\s+/g, ' '), now = ctx.registerParameter({ id: 'words-' + (i + 1), label: 'Words ' + (i + 1), type: 'text', default: was }); if (now !== was) e.textContent = now; });
+      }
       document.body.append(...[...doc.body.childNodes].map(n => document.importNode(n, true)));
-      const root = document.querySelector('[data-composition-id]:not([data-composition-src])'), vars = variables(doc.documentElement, params); bind(document.documentElement, vars);
+      const wrap = document.body.querySelector('template'); // a scene file on its own keeps its page in a template
+      if (wrap && !document.querySelector('[data-composition-id]:not([data-composition-src])')) { js.push(...take(wrap.content)); for (const s of wrap.content.querySelectorAll('style')) { style(s.textContent); s.remove(); } wrap.replaceWith(wrap.content); }
+      const root = document.querySelector('[data-composition-id]:not([data-composition-src])'), vars = variables(doc.documentElement, given); bind(document.documentElement, vars);
       mount({ id: root.getAttribute('data-composition-id'), root, host: null, parent: null }, vars);
       await document.fonts.ready;
-      for (const [{ code, module }, own, host] of [...scripts, ...js.map(c => [c, vars])]) {
+      for (const [{ code, module, lib }, own, host] of [...scripts, ...js.map(c => [c, vars])]) {
+        if (lib?.[0] === '+') { const mod = await import(lib.slice(1)); window.THREE = lib === '+three' ? { ...mod } : Object.assign(window.THREE || {}, mod); continue; }
+        if (lib) { await new Promise((ok, no) => { const s = document.createElement('script'); s.onload = ok; s.onerror = () => no(Error(`The Studio could not load ${lib}.`)); s.src = document.documentElement.dataset.studio + '/libs/composition/vendor/' + lib; document.body.append(s); }); continue; }
         window.__hyperframes = { getVariables: () => ({ ...own }) };
         const s = document.createElement('script');
         if (!module) { s.textContent = code; within(host, () => document.body.append(s)); continue; }
         await new Promise(ok => { window.__hfNext = ok; s.type = 'module'; s.textContent = code + '\n;window.__hfNext();'; document.body.append(s); }); // a mistake in it stops the clip through the page's error report
       }
       await Promise.all(Object.values(window.__hf.buildReady));
+      const late = () => comps.some(c => !window.__timelines[c.id] && !(c.root.hasAttribute('data-no-timeline') || c.host?.hasAttribute('data-no-timeline')));
+      for (let i = 0; i < 200 && late(); i++) await new Promise(ok => setTimeout(ok, 50)); // some build theirs after fonts or pictures
       for (const c of comps) {
-        c.tl = window.__timelines[c.id]; c.tl?.pause();
+        c.tl = window.__timelines[c.id]; c.tl?.pause?.();
         if (!c.tl && !(c.root.hasAttribute('data-no-timeline') || c.host?.hasAttribute('data-no-timeline'))) throw Error(`The scene "${c.id}" never registered its timeline.`);
       }
       for (const x of timed) { x.start = startOf(x.el, x.comp); x.end = x.start + num(x.el.dataset.duration, x.el.tagName === 'IMG' ? 3 : Infinity); x.free = /absolute|fixed/.test(getComputedStyle(x.el).position); x.scene = comps.find(c => c.host === x.el); }
     },
-    seek(t) {
+    async seek(t) {
       comps[0].now = t; comps[0].on = true;
       for (const c of comps.slice(1)) { c.at ??= timed.find(x => x.el === c.host)?.start || 0; c.now = c.parent.now - c.at; }
       for (const x of timed) {
@@ -98,7 +112,9 @@ export default function hyperframes(project, params = {}) {
         x.el.style.visibility = on ? '' : 'hidden'; x.el.toggleAttribute('data-doom-off', !on && x.free);
         if (x.scene) x.scene.on = on;
       }
-      for (const c of comps) if (c.on && (!c.parent || c.parent.on !== false)) c.tl?.seek(Math.max(0, c.now), false);
+      for (const c of comps) if (c.on && (!c.parent || c.parent.on !== false)) (c.tl = window.__timelines[c.id] || c.tl)?.seek(Math.max(0, c.now), false);
+      const drawing = []; window.__hfTypegpuTime = window.__hfThreeTime = t; // scenes that draw their own frame are told the time and waited for
+      window.dispatchEvent(new CustomEvent('hf-seek', { detail: { time: t, waitUntil: p => drawing.push(p) } })); await Promise.all(drawing);
     },
   };
 }

@@ -141,11 +141,15 @@
       for (const [, , u] of f.cssText.matchAll(/url\(\s*(["']?)([^"')]+)\1\s*\)/g)) { const at = new URL(u, fonts).href; if (at.startsWith(fonts)) await hold(at); }
   }
   const sheetText = new WeakMap();
+  /** Fonts the page declares but never draws with stay out of the picture: each one would be read again on every frame. */
+  const plain = s => String(s).replace(/["']/g, '').toLowerCase(), kind = (family, weight, style) => [plain(family), ({ normal: '400', bold: '700' })[weight] || weight || '400', style || 'normal'].join('|');
+  const drawnFonts = () => new Set([...document.fonts].filter(f => f.status === 'loaded').map(f => kind(f.family, f.weight, f.style)));
+  const wanted = (rule, used) => rule.type !== CSSRule.FONT_FACE_RULE || used.has(kind(rule.style.getPropertyValue('font-family'), rule.style.getPropertyValue('font-weight'), rule.style.getPropertyValue('font-style')));
   function pageCss() {
-    let out = faces.join('\n');
+    let out = faces.join('\n'); const used = drawnFonts();
     for (const s of [...document.styleSheets, ...document.adoptedStyleSheets]) {
       const n = s.cssRules.length, was = sheetText.get(s);
-      if (!was || was.n !== n || s.ownerNode?.dataset?.live) sheetText.set(s, { n, text: swap([...s.cssRules].map(r => r.cssText).join('\n')) });
+      if (!was || was.n !== n || was.used !== used.size || s.ownerNode?.dataset?.live) sheetText.set(s, { n, used: used.size, text: swap([...s.cssRules].filter(q => wanted(q, used)).map(r => r.cssText).join('\n')) });
       out += '\n' + sheetText.get(s).text;
     }
     return out;
@@ -183,6 +187,7 @@
       if (el instanceof HTMLInputElement) copy.setAttribute('value', el.value);
       const st = copy.getAttribute('style'); if (st && /url\(/.test(st)) copy.setAttribute('style', swap(st));
     }
+    const talk = document.createTreeWalker(body, NodeFilter.SHOW_COMMENT), said = []; while (talk.nextNode()) said.push(talk.currentNode); for (const c of said) c.remove(); // a comment with -- in it is not allowed in an SVG
     const html = document.createElementNS(XHTML, 'html'); for (const at of document.documentElement.attributes) if (!/^data-(studio|source-line)$/.test(at.name)) html.setAttribute(at.name, at.value);
     html.append(body);
     const css = `${pageCss()}\n${rules}*,*::before,*::after{animation:none!important;transition:none!important}`;
@@ -274,8 +279,24 @@
   async function frame(msg) {
     ctx.speech = msg.speech ?? null;
     await seek(msg.t);
+    if (manifest.capture === 'dom' && document.fonts.status === 'loading') await document.fonts.ready;
     const bitmap = await createImageBitmap(manifest.capture === 'dom' ? await picturePage() : ctx.canvas);
     send({ type: 'frame', req: msg.req, t: msg.t, bitmap }, [bitmap]);
+  }
+
+  /** Every line of words on the page at time t: where it is, how large and how visible. For the film check. */
+  async function words(msg) {
+    await seek(msg.t);
+    const lines = [], walk = document.createTreeWalker(document.body, NodeFilter.SHOW_TEXT), range = document.createRange();
+    for (let n; (n = walk.nextNode()) && lines.length < 200;) {
+      const text = n.data.trim(), el = n.parentElement; if (!text || /^(SCRIPT|STYLE|TEMPLATE)$/.test(el.tagName)) continue;
+      range.selectNodeContents(n); const b = range.getBoundingClientRect(); if (b.width < 1 || b.height < 1) continue;
+      const style = getComputedStyle(el); let seen = style.visibility === 'hidden' ? 0 : 1;
+      for (let e = el; e && seen; e = e.parentElement) seen *= +getComputedStyle(e).opacity;
+      const drawn = el.offsetHeight ? el.getBoundingClientRect().height / el.offsetHeight : 1;
+      lines.push({ text: text.slice(0, 200), x: b.x, y: b.y, w: b.width, h: b.height, size: parseFloat(style.fontSize) * (drawn || 1), seen });
+    }
+    send({ type: 'words', req: msg.req, lines });
   }
 
   async function update(msg) {
@@ -296,6 +317,7 @@
       if (failure && msg.type !== 'init') throw Error(failure.message);
       if (msg.type === 'init') await init(msg);
       else if (msg.type === 'frame') await frame(msg);
+      else if (msg.type === 'words') await words(msg);
       else if (msg.type === 'update') await update(msg);
       else if (msg.type === 'dispose') { if (comp?.dispose) await comp.dispose(ctx); send({ type: 'disposed' }); }
     } catch (err) {

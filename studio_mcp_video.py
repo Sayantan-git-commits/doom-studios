@@ -287,6 +287,28 @@ def register(server) -> None:
         return [part for at in moments for part in (f'At {at:g} s:', Image(data=call('/still', {'project': project, 'at': at}), format='jpeg'))]
 
     @server.tool()
+    def check_video(project: dict) -> dict:
+        """Watch the whole film before rendering it and list what is wrong: words off the picture, too small, too short to read or hard to see, clips on
+        top of each other, empty or frozen pictures, sound that outlasts the film, missing files, code that fails. Mend every error and warning, then check again."""
+        return call('/check', {'project': project})
+
+    @server.tool()
+    def find_scenes(words: str = '', limit: int = 40) -> dict:
+        """Ready-made animated scenes: transitions, captions, moving titles, charts, maps, 3D, shader backgrounds, name bars, phone and app demos, logos.
+        Give words such as "bar chart", "caption" or "3d logo". Then use_scene(name) gives the clip."""
+        rows = json.loads((studio_paths.ROOT / 'scenes' / 'index.json').read_text(encoding='utf-8'))['scenes']
+        want = words.lower().split()
+        hits = [r for r in rows if all(w in f"{r['name']} {r['title']} {r['about']} {' '.join(r['tags'])}".lower() for w in want)]
+        return {'found': len(hits), 'scenes': [{k: r[k] for k in ('name', 'title', 'about', 'width', 'height', 'duration', 'clear')} for r in hits[:max(1, min(limit, 200))]],
+                'note': 'clear: true means it lies over other pictures; the others fill the frame.'}
+
+    @server.tool()
+    def use_scene(name: str) -> dict:
+        """A ready scene as clips to put in project.clips. Change its words, numbers and colours in the clip's params ("settings" lists them), and set start and duration.
+        Never leave its sample words or sample numbers in a finished film."""
+        return call('/scene', {'name': name})
+
+    @server.tool()
     def render_video(project: dict, size: str = 'as-made', speed: str = 'normal') -> dict:
         """Start making the MP4. Takes a few seconds for each second of film; ask video_render_status with the id until it is done. Nothing is published.
 
