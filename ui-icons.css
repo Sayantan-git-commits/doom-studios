@@ -1,0 +1,7 @@
+.ui-icon.ui-icon{display:inline-block;width:1.1em;height:1.1em;vertical-align:-.16em;flex-shrink:0;fill:none;stroke:currentColor;stroke-width:1.8;stroke-linecap:round;stroke-linejoin:round;pointer-events:none}
+.selection-icon .ui-icon,.empty-icon .ui-icon{width:1em;height:1em}
+.ui-icon-motion{transform-origin:center;transform-box:fill-box}
+button:not(:disabled):is(:hover,:focus-visible) .ui-icon-motion,
+.user-profile-badge:hover .ui-icon-motion{animation:studio-icon-react 480ms ease-out both}
+@keyframes studio-icon-react{0%,100%{transform:translateY(0) rotate(0)}35%{transform:translateY(-2px) rotate(-9deg)}70%{transform:translateY(-1px) rotate(5deg)}}
+@media(prefers-reduced-motion:reduce){.ui-icon-motion.ui-icon-motion{animation:none!important;transition:none!important;transform:none!important}}

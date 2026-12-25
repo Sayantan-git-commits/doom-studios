@@ -1,0 +1,51 @@
+# Virtual environments
+.venv/
+venv/
+ENV/
+
+# Python cache & runtime
+__pycache__/
+*.py[cod]
+*$py.class
+*.log
+.studio-server.pid
+logs/
+
+# Node & package managers
+node_modules/
+.npm/
+
+# Database files
+*.db
+*.sqlite
+*.sqlite3
+studio_storage.db
+
+# OS / Editor artifacts
+.DS_Store
+Thumbs.db
+.vscode/
+.idea/
+scratch/
+deliverables/
+mcp-output/
+
+# Video editor media and renders
+video-media/
+video-exports/
+
+# Voice packs, installed from the Voice tab
+models/
+
+# Sign-in of agents on this computer, made by the server
+.studio-agent-key
+
+# Private settings and data
+.env
+data/
+*.pem
+*.key
+
+# Pictures and films the checks make
+Riya/
+qa/

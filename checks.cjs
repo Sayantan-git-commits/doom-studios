@@ -1,0 +1,13 @@
+const assert=require('node:assert/strict');
+const C=require('./core.js');
+const s=C.beta();C.validate(s);
+const a=C.svg(s);assert.equal(a,C.svg(JSON.parse(JSON.stringify(s)))),'same project is reproducible';
+const next=JSON.parse(JSON.stringify(s));next.background.seed=(s.background.seed+1)>>>0;assert.notEqual(a,C.svg(next));
+assert(a.startsWith('<svg'));assert(a.includes('NOW IN'));assert(a.includes('hello@example.com'));assert(a.includes('who can join'));
+const t=C.layer('text',{text:'<script>alert("x")</script>',font:'Segoe UI',weight:600,align:'left',size:24});const escaped=C.svg({...s,layers:[t]});assert(!escaped.includes('<script>'));assert(escaped.includes('&lt;script&gt;'));
+assert.throws(()=>C.validate({...s,layers:[C.layer('image',{src:'https://example.com/image.png'})]}));
+const bad=JSON.parse(JSON.stringify(s));bad.layers[0].x=Infinity;assert.throws(()=>C.validate(bad));
+const dup=JSON.parse(JSON.stringify(s));dup.layers.push(dup.layers[0]);assert.throws(()=>C.validate(dup));
+assert.equal(C.rng(17)(),C.rng(17)());
+const b=C.blank();C.validate(b);assert.equal(b.layers.length,0);
+console.log('PASS: seeded backgrounds, reproducible SVG, content, escaping, import validation and blank canvas.');

@@ -1,0 +1,341 @@
+<!doctype html>
+<html lang="en" data-theme="dark">
+<head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Doom Studios · Poster</title><meta name="description" content="An editable poster studio for live ribbons, typography and brand assets."><link rel="icon" type="image/png" href="doom-mark-icon.png?v=2"><link rel="stylesheet" href="style.css?v=20261215-continue"><link rel="stylesheet" href="library.css"><link rel="stylesheet" href="oled.css?v=20261212-motion"><link rel="stylesheet" href="three-maker.css?v=20261213-agents"><link rel="stylesheet" href="three-scene.css?v=1"><link rel="stylesheet" href="atmosphere-studio.css?v=1">
+<link rel="stylesheet" href="ui-icons.css?v=20261112"><link rel="stylesheet" href="studio-layout.css?v=20261217-sections"><link rel="stylesheet" href="editor-ui.css?v=20261218"><link rel="stylesheet" href="editor-team.css?v=20261218">
+</head>
+<body>
+<header class="topbar"><a class="brand" href="#"><img id="studioLogo" class="studio-logo" src="doom-mark.webp?v=2" alt="" data-doom-mark><span>Doom <b>Studios</b></span></a>
+<div class="document-title"><input id="documentName" aria-label="Poster name" value="Untitled poster"><span id="saveState" role="button" tabindex="0">Saved on this computer</span></div>
+<div class="top-actions">
+<div class="history"><button id="undo" title="Undo (Ctrl+Z)" aria-label="Undo"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="m9 5-5 5 5 5M4 10h10a6 6 0 0 1 0 12"/></svg></button><button id="redo" title="Redo (Ctrl+Shift+Z)" aria-label="Redo"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="m15 5 5 5-5 5m5-5H10a6 6 0 0 0 0 12"/></svg></button></div>
+<button id="postsButton" class="posts-button"><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="5" y="5" width="14" height="16" rx="2"/><path d="M9 5V3h12v14h-2M9 10h6M9 14h6"/></svg><span>Posts</span></button>
+<details class="menu" id="fileMenu"><summary>File</summary><div class="menu-panel">
+<button id="newCanvas" type="button"><svg class="line-icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 5v14M5 12h14"/></svg><span>New canvas</span></button>
+<button id="openProject" type="button"><svg class="line-icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M3 8V5h6l2 3h10v12H3zM3 11h18"/></svg><span>Open project file</span></button>
+<button id="saveProject" type="button"><svg class="line-icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M5 3h12l4 4v14H3V3zM7 3v6h10V3M7 21v-8h10v8"/></svg><span>Save project file</span></button>
+<button id="backupSavedProject" type="button" hidden>Download saved backup</button>
+<hr>
+<button id="versionHistory" type="button"><svg class="line-icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 5v5h5M4.5 14a8 8 0 1 0 1-8.5L4 10M12 8v5l3 2"/></svg><span>Version history</span></button>
+</div></details>
+<div class="split"><button id="exportPng" class="primary" type="button"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3v12m-4-8 4-4 4 4M4 14v7h16v-7"/></svg><span>Export PNG</span></button>
+<details class="menu" id="exportMenu"><summary class="primary" aria-label="Export options" title="Export options"><svg class="line-icon" viewBox="0 0 24 24" aria-hidden="true"><path d="m6 9 6 6 6-6"/></svg></summary><div class="menu-panel export-settings">
+<label class="menu-label" for="exportScale">PNG size</label><select id="exportScale" aria-label="PNG resolution"><option value="1">1200 × 1200 · Standard</option><option value="2" selected>2400 × 2400 · High resolution</option><option value="3">3600 × 3600 · Print</option></select>
+<label class="toggle-line"><input type="checkbox" id="embedProject" checked> Keep layers editable inside the file</label>
+<p>Includes hidden layers. Turn this off when you share the file with people outside the team.</p>
+<hr>
+<button id="exportSvg" type="button"><svg class="line-icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M6 3h8l5 5v13H6zM14 3v5h5M9 17l3-6 3 6"/></svg><span>Export SVG</span></button>
+</div></details></div>
+<details class="menu" id="accountMenu"><summary aria-label="Account and appearance" title="Account and appearance"><svg class="line-icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M16 7a4 4 0 1 1-8 0 4 4 0 0 1 8 0M4 21v-1a7 7 0 0 1 7-7h2a7 7 0 0 1 7 7v1"/></svg></summary><div class="menu-panel user-profile-menu">
+<div class="account-who"><strong id="userProfileName"></strong><span id="userProfileCompany"></span><span id="userProfileBadge" class="user-profile-badge"></span></div>
+<button id="themeToggle" type="button" aria-pressed="false">Light mode</button>
+<button id="brandDetailsBtn" type="button" hidden>Brand details</button>
+<button id="logoutBtn" class="logout-button" type="button" title="Sign out / switch account">Sign out</button>
+</div></details>
+</div></header>
+<div id="authOverlay" class="auth-overlay">
+  <script>try{if(localStorage.getItem('doom_auth_token'))document.getElementById('authOverlay').classList.add('is-checking');}catch(_){}</script>
+  <div class="auth-showcase">
+    <div class="auth-poster" aria-hidden="true"><img src="auth-poster.webp?v=mat" width="1600" height="1600" alt="Doom, the masked face of the studio"><video id="authMotion" muted loop playsinline disablepictureinpicture preload="none" width="1600" height="1600" tabindex="-1"></video></div>
+    <button type="button" id="authMotionToggle" hidden>Pause</button>
+    <figure class="brand-card-figure"><canvas id="brandCardPreview" width="1080" height="1920" role="img" aria-label="The closing card of your videos, drawn from your answers"></canvas><figcaption>The end of your videos</figcaption></figure>
+  </div>
+  <main class="auth-main">
+    <div class="auth-brand" data-mark-host><img src="doom-mark.webp?v=2" width="60" height="60" alt="" data-doom-mark><span>Doom <b>Studios</b></span></div>
+    <p class="auth-checking" role="status">Doom is opening your studio…</p>
+
+    <section class="auth-card" id="authLoginForm" aria-labelledby="authTitle">
+      <h1 id="authTitle">Sign in</h1>
+      <p id="authSubtitle" class="auth-subtitle">Open your posters and brand kit.</p>
+      <form id="authForm" onsubmit="return false;">
+        <fieldset class="auth-choice" id="authKind"><legend class="auth-sr">Account type</legend>
+          <label><input type="radio" name="authKind" id="authKindBrand" value="brand" checked><span>As a brand</span></label>
+          <label><input type="radio" name="authKind" id="authKindPerson" value="person"><span>As an individual</span></label>
+        </fieldset>
+        <div class="auth-field" id="authBrandField">
+          <label for="authBrandName">Brand name</label>
+          <input type="text" id="authBrandName" autocomplete="organization" maxlength="40" spellcheck="false" aria-describedby="authError">
+        </div>
+        <div class="auth-field" id="authNameField" hidden>
+          <label for="authName">Your name</label>
+          <input type="text" id="authName" autocomplete="name" maxlength="80">
+        </div>
+        <div class="auth-field">
+          <label for="authEmail">Email</label>
+          <input type="email" id="authEmail" required autocomplete="username" autocapitalize="none" spellcheck="false" aria-describedby="authError">
+        </div>
+        <div class="auth-field">
+          <label for="authPassword">Password</label>
+          <div class="auth-password">
+            <input type="password" id="authPassword" required autocomplete="current-password" aria-describedby="authPasswordHint authError">
+            <button type="button" id="authPasswordToggle" aria-controls="authPassword" aria-label="Show password">Show</button>
+          </div>
+          <p id="authPasswordHint" class="auth-hint" hidden>Use at least 8 characters.</p>
+        </div>
+        <div id="authError" class="auth-error hidden" role="alert"></div>
+        <button type="submit" id="authSubmitBtn" class="primary wide auth-submit-btn">Sign in</button>
+      </form>
+      <p class="auth-switch-row"><span id="authSwitchPrompt">New to the studio?</span> <button type="button" id="authToggleModeBtn" class="auth-toggle-btn">Create an account</button></p>
+    </section>
+
+    <section class="auth-card hidden" id="brandDetailsCard" aria-labelledby="brandDetailsTitle">
+      <h1 id="brandDetailsTitle">About your brand</h1>
+      <p id="brandDetailsSubtitle" class="auth-subtitle"></p>
+      <canvas id="brandCardSmall" width="1080" height="1920" role="img" aria-label="The closing card of your videos, drawn from your answers"></canvas>
+      <form id="brandDetailsForm" novalidate>
+        <div class="auth-field"><label for="brandAbout">What does your brand do?</label>
+          <input type="text" id="brandAbout" maxlength="90" aria-describedby="brandAboutHint brandError"><p class="auth-hint" id="brandAboutHint">One line, as you would tell a new customer.</p></div>
+        <div class="auth-field"><label for="brandOffers">What do you offer?</label>
+          <textarea id="brandOffers" rows="4" aria-describedby="brandOffersHint brandError"></textarea><p class="auth-hint" id="brandOffersHint">Up to four products or services, one per line.</p></div>
+        <fieldset class="auth-choice auth-choice-named"><legend>Do you have an app?</legend>
+          <label><input type="radio" name="brandApp" id="brandAppYes" value="yes" aria-describedby="brandError"><span>Yes</span></label>
+          <label><input type="radio" name="brandApp" id="brandAppNo" value="no"><span>No</span></label></fieldset>
+        <div id="brandAppLinks" hidden>
+          <div class="auth-field"><label for="brandPlay">Google Play link</label><input type="text" inputmode="url" id="brandPlay" maxlength="300" autocapitalize="none" spellcheck="false" aria-describedby="brandError"></div>
+          <div class="auth-field"><label for="brandStore">App Store link</label><input type="text" inputmode="url" id="brandStore" maxlength="300" autocapitalize="none" spellcheck="false" aria-describedby="brandError"></div></div>
+        <div class="auth-field"><label for="brandSite" id="brandSiteLabel">Website</label><input type="text" inputmode="url" id="brandSite" maxlength="300" autocapitalize="none" spellcheck="false" aria-describedby="brandError"></div>
+        <div class="auth-field"><label for="brandContact">Phone number or address</label><input type="text" id="brandContact" maxlength="60" aria-describedby="brandContactHint brandError"><p class="auth-hint" id="brandContactHint"></p></div>
+        <div class="brand-look"><div><label for="brandColor">Brand colour</label><input type="color" id="brandColor" value="#1f5c4d"></div>
+          <div><label for="brandLogo">Logo</label><input type="file" id="brandLogo" accept="image/png,image/jpeg,image/webp,image/svg+xml" aria-describedby="brandLogoName brandError"><p class="auth-hint"><span id="brandLogoName">No logo yet</span> <button type="button" id="brandLogoRemove" class="auth-toggle-btn" hidden>Remove</button></p></div></div>
+        <div id="brandError" class="auth-error hidden" role="alert"></div>
+        <button type="submit" id="brandSubmit" class="primary wide auth-submit-btn">Create brand account</button>
+      </form>
+      <p class="auth-switch-row"><button type="button" id="brandBack" class="auth-toggle-btn">Back</button></p>
+    </section>
+
+    <section class="auth-card hidden" id="continueCard" aria-labelledby="continueTitle">
+      <h1 id="continueTitle">Welcome back</h1>
+      <p class="auth-subtitle">You are signed in with this account.</p>
+      <div class="auth-account"><span id="continueInitial" aria-hidden="true"></span><p><strong id="continueName"></strong><span id="continueEmail"></span><span id="continueBrand"></span></p></div>
+      <button type="button" id="continueBtn" class="primary wide auth-submit-btn">Continue</button>
+      <p class="auth-switch-row"><span>Not you?</span> <button type="button" id="continueOther" class="auth-toggle-btn">Use a different account</button></p>
+    </section>
+
+  </main>
+  <script>
+  // Login motion: decorative, so the still poster stays whenever the video can't or shouldn't play.
+  window.StudioLoginMotion=(()=>{
+    const video=document.getElementById('authMotion'),button=document.getElementById('authMotionToggle'),overlay=document.getElementById('authOverlay');
+    const calm=matchMedia('(prefers-reduced-motion: reduce)'),wide=matchMedia('(min-width: 901px)');
+    const supported=!/apple/i.test(navigator.vendor)&&video.canPlayType('video/webm; codecs="vp9"'); // Safari drops VP9 transparency
+    let paused=false;
+    const shown=()=>overlay.classList.add('has-motion');
+    function update(){
+      const visible=supported&&wide.matches&&!document.hidden&&!overlay.classList.contains('hidden');
+      button.textContent=paused?'Play':'Pause';
+      if(!visible||paused){video.pause();return;}
+      if(!video.src){video.src='auth-motion.webm?v=mat';if(video.requestVideoFrameCallback)video.requestVideoFrameCallback(shown);else video.addEventListener('playing',shown,{once:true});}
+      video.play().then(()=>{button.hidden=false;button.textContent='Pause';}).catch(()=>{});
+    }
+    if(calm.matches&&supported){paused=true;button.hidden=false;}
+    button.onclick=()=>{paused=!paused;update();};
+    video.addEventListener('error',()=>{overlay.classList.remove('has-motion');button.hidden=true;});
+    document.addEventListener('visibilitychange',update);wide.addEventListener('change',update);
+    update();return update;
+  })();
+  </script>
+</div>
+<div class="app-layout">
+<aside class="sidebar"><nav class="sidebar-tabs" aria-label="Tools"><button type="button" data-tab="elements" class="active" aria-pressed="true"><svg class="tab-svg" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 4v16M4 12h16"/></svg><span class="tab-label">Add</span></button><button type="button" data-tab="templates" aria-pressed="false"><svg class="tab-svg tab-svg-templates" viewBox="0 0 24 24" aria-hidden="true"><rect class="tpl-block tpl-tl" x="3" y="3" width="7" height="8" rx="1.5"/><rect class="tpl-block tpl-tr" x="14" y="3" width="7" height="5" rx="1.5"/><rect class="tpl-block tpl-br" x="14" y="11" width="7" height="10" rx="1.5"/><rect class="tpl-block tpl-bl" x="3" y="14" width="7" height="7" rx="1.5"/></svg><span class="tab-label">Templates</span></button><button type="button" data-tab="charts" aria-pressed="false"><svg class="tab-svg" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 20h16M6 16v-5M11 16V5M16 16V9M20 16v-3"/></svg><span class="tab-label">Charts</span></button><button type="button" data-tab="brand" aria-pressed="false"><svg class="tab-svg tab-svg-brand" viewBox="0 0 24 24" aria-hidden="true"><path class="brand-star" d="m12 2 2.8 6 6.7.6-5 4.5 1.5 6.6L12 16.5 6 19.7l1.5-6.6-5-4.5 6.7-.6z"/></svg><span class="tab-label">Brand</span></button><button type="button" data-tab="import" aria-pressed="false"><svg class="tab-svg" viewBox="0 0 24 24" aria-hidden="true"><path d="M8 4H4v4M16 4h4v4M8 20H4v-4M16 20h4v-4M8 15l3-4 2.5 3 1.5-2 2 3z"/></svg><span class="tab-label">Import</span></button><button type="button" data-tab="background" aria-pressed="false"><svg class="tab-svg tab-svg-design" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 4h16v16H4zM4 14l10-10M9 20 20 9M4 20 20 4"/></svg><span class="tab-label">Backdrop</span></button><button type="button" data-tab="layers" aria-pressed="false"><svg class="tab-svg tab-svg-layers" viewBox="0 0 24 24" aria-hidden="true"><path class="layer-item layer-top" d="m12 2 10 5-10 5-10-5 10-5z"/><path class="layer-item layer-mid" d="m2 12 10 5 10-5"/><path class="layer-item layer-bot" d="m2 17 10 5 10-5"/></svg><span class="tab-label">Layers <span id="layerCount" class="tab-badge">0</span></span></button></nav>
+<div id="elementsPanel" class="panel"><h2>Add</h2>
+<div class="add-grid" id="addGrid"><button id="addText" type="button"><svg class="line-icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 6h16M12 6v13M9 19h6"/></svg><span>Text</span></button><button id="uploadAsset" type="button" title="Add a picture, logo or QR code"><svg class="line-icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M3 4h18v16H3zM3 16l5-5 4 4 3-3 6 5M9 8.5a1.5 1.5 0 1 1-3 0 1.5 1.5 0 0 1 3 0"/></svg><span>Image</span></button><button id="addShape" type="button"><svg class="line-icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M14 4h7v7h-7zM10 8a4 4 0 1 1-8 0 4 4 0 0 1 8 0M12 14l5 7H7z"/></svg><span>Shape</span></button><button id="addSticker" type="button"><svg class="line-icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3l2.2 2 3-.3.7 2.9 2.6 1.5-1.2 2.8L20.500 14.700 18 16.300l-.6 2.900-3-.2L12 21l-2.400-2-3 .2-.6-2.900-2.500-1.600 1.200-2.800L3.500 9.100l2.600-1.500.7-2.900 3 .3z"/></svg><span>Sticker</span></button><button id="addRibbon" type="button"><svg class="line-icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M6 7h12v9H6zM6 10H2l2 3.500L2 17h6M18 10h4l-2 3.500 2 3.500h-6"/></svg><span>Ribbon</span></button><button id="addChartBtn" type="button"><svg class="line-icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 20h16M7 16v-5M12 16V5M17 16V9"/></svg><span>Chart</span></button><button id="add3dText" type="button"><svg class="line-icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 8h10M9 8v9M7 4h11l3 3v9M14 8l4-4M11 17h3l4-4V8"/></svg><span>3D text</span></button></div>
+<h3 id="libraryTitle">Styles</h3>
+<input id="elementSearch" type="search" placeholder="Search ribbons, stickers, shapes" aria-label="Search styles">
+<div class="chips" id="libraryFilter" role="group" aria-label="Kind of style"><button type="button" data-library="ribbon" class="active" aria-pressed="true">Ribbons</button><button type="button" data-library="sticker" aria-pressed="false">Stickers</button><button type="button" data-library="shape" aria-pressed="false">Shapes</button><button type="button" data-library="text3d" aria-pressed="false">3D text</button><button type="button" data-library="saved" aria-pressed="false">Saved</button></div>
+<div class="library-group" data-group="ribbon"><div id="ribbonGallery" class="style-gallery"></div></div>
+<div class="library-group" data-group="sticker" hidden><div id="stickerGallery" class="style-gallery"></div><div id="userStickerGallery" class="style-gallery"></div></div>
+<div class="library-group" data-group="shape" hidden><div id="shapeGallery" class="style-gallery shape-gallery"></div><div id="userShapeGallery" class="style-gallery shape-gallery"></div></div>
+<div class="library-group" data-group="text3d" hidden><div id="text3dGallery" class="style-gallery"></div></div>
+<div class="library-group" data-group="saved" hidden><div id="componentTools" class="design-tools"><p class="hint">Save something from this poster to use it again. It stays with the project.</p><div id="savedComponents"></div></div></div>
+<p id="libraryEmpty" class="hint" hidden>No styles match. Try “star”, “wave” or “tape”.</p></div>
+<div id="templatesPanel" class="panel hidden"><h2>Templates</h2>
+<h3>Start a post</h3><div class="template-list"><button id="blankPreset" type="button">Blank poster</button><button id="betaPreset" type="button">Beta invitation</button><div id="companyTemplates"></div></div>
+<h3>All templates</h3>
+<div class="template-filters"><input id="templateSearch" type="search" placeholder="Search: diwali, menu, hiring, sale…" aria-label="Search templates"><select id="templateCategory" aria-label="Template category"><option value="">All categories</option></select><select id="templateRibbons" aria-label="Ribbon filter"><option value="all">With or without ribbons</option><option value="with">With ribbons</option><option value="without">No ribbons</option></select></div><div class="template-results-row"><span id="templateResults"></span><button id="favoriteFilter" aria-pressed="false">★ Favorites</button></div><div id="templateGallery" class="template-grid"></div><p id="templateEmpty" class="hint hidden">No matching templates. Try another search or filter.</p><button id="moreTemplates" class="wide more-templates">Show more templates</button></div>
+<div id="chartsPanel" class="panel hidden"><h2>Charts</h2></div>
+<div id="brandPanel" class="panel hidden"><h2>Brand</h2><h3>Logos, artwork and QR codes</h3><div id="brandAssets" class="brand-assets"></div><button id="uploadBrandAsset" class="wide" type="button">Add brand asset</button><input type="file" id="brandAssetInput" accept="image/png,image/jpeg,image/webp,image/svg+xml,.svg" hidden><button id="saveAsBrand" class="wide" type="button">Save selected picture here</button><button id="restoreDefaultBrand" class="text-button wide" style="display:none">Restore default brand assets</button>
+<h3>Colors</h3><div id="brandColors" class="brand-colors"></div>
+<div class="found-artwork"><h3>Cut out from imported images</h3><div id="analyzedArtworkGallery" class="brand-assets"></div></div></div>
+<div id="importPanel" class="panel hidden"><h2>Import</h2><h3>Turn a flat image into layers</h3><p class="hint">Text, shapes and pictures become separate layers you can edit. The original is kept in Layers.</p><button id="analyzeImage" class="wide strong" type="button">Choose an image</button>
+<h3>Clean up this poster</h3><button id="vectorizeCanvas" class="wide" type="button" title="Swap blurry pieces for crisp library shapes, brand assets and real text">Replace with crisp library shapes</button><div id="tidyTools"></div></div>
+<div id="backgroundPanel" class="panel hidden"><h2>Backdrop</h2><div id="designTools" class="design-tools"></div><div class="presets"><button data-palette="aqua" class="swatch aqua" title="Aqua & cobalt" aria-label="Aqua and cobalt palette"></button><button data-palette="lavender" class="swatch lavender" title="Lavender & plum" aria-label="Lavender and plum palette"></button><button data-palette="peach" class="swatch peach" title="Peach & vermilion" aria-label="Peach and vermilion palette"></button><button data-palette="sage" class="swatch sage" title="Sage & forest" aria-label="Sage and forest palette"></button></div><div class="color-row" id="surfaceColorRow"><label id="bgColorLabel"><span id="bgColorTitle">Canvas</span> <input type="color" id="bgColor"></label><label id="ribbonColorLabel"><span id="ribbonColorTitle">Ribbon</span> <input type="color" id="ribbonColor"></label><label id="accentColorLabel"><span id="accentColorTitle">Accent</span> <input type="color" id="accentColor"></label><label id="bgShadowColorLabel"><span id="bgShadowColorTitle">Shadow</span> <input type="color" id="bgShadowColor" value="#142845"></label></div><div id="surfaceOptionsContainer"></div><div id="ribbonOptionsSection"><h3>Ribbons</h3><label class="select-label" id="ribbonArrangementLabel">Ribbon arrangement<select id="backgroundStyle"></select></label><label class="toggle-line" id="showRibbonsToggle"><input type="checkbox" id="showBackgroundRibbons"> Show background ribbons</label><div id="backgroundControls"></div><button id="removeAllRibbons" class="wide danger">Remove all ribbons</button><button id="newBackground" class="wide accent-button">New arrangement</button><div class="seed-line" id="seedLine">Arrangement number <input id="seed" aria-label="Background seed"><button id="applySeed" title="Apply seed">↵</button></div><p class="hint" id="seedHint">Note the number to get this exact arrangement back later.</p></div><h3>Decorations behind your design</h3><div id="decorTools" class="design-tools"></div></div>
+<div id="layersPanel" class="panel hidden"><h2>Layers</h2><p class="hint">The top row is in front.</p><div id="layerList"></div><p id="layersEmpty" class="hint" hidden>Nothing on the canvas yet. Open Add to place your first text or picture.</p></div></aside>
+<main class="workspace"><canvas id="rulerTop" class="ruler" aria-hidden="true"></canvas><canvas id="rulerLeft" class="ruler" aria-hidden="true"></canvas><div id="canvasViewport" aria-label="Canvas workspace. Drop image files here."><div id="canvasMount" role="img" aria-label="Editable poster preview"></div><div class="canvas-drop-cue" aria-hidden="true"><span>Drop images onto your canvas<small>PNG, JPG, WebP, GIF, BMP, AVIF or SVG</small></span></div><div id="canvasBuffering" class="canvas-buffering hidden" aria-live="polite" aria-label="Canvas processing in background"><div class="buffering-card"><div class="buffering-spinner-wrap"><img src="doom-mark.webp?v=2" width="52" height="52" alt="" data-doom-mark="loop"></div><div class="buffering-content"><span id="bufferingTitle" class="buffering-title">Updating canvas…</span><span id="bufferingSubtitle" class="buffering-subtitle">Analyzing layers and typography in background</span></div></div></div></div><div class="canvas-bottom"><span id="canvasDimensions" class="canvas-dimensions">1200 × 1200 px</span><span class="drop-hint">Drop images here, or paste with <kbd>Ctrl V</kbd></span><div class="view-controls"><span id="viewOptions"></span><button id="zoomOut" type="button" aria-label="Zoom out" title="Zoom out">−</button><button id="fitZoom" type="button" title="Fit to screen"><span id="zoomLabel">Fit</span></button><button id="zoomIn" type="button" aria-label="Zoom in" title="Zoom in">+</button></div></div></main>
+<aside class="inspector" aria-label="Selected layer"><div class="inspector-heading"><h2 id="selectionType">Nothing selected</h2></div><div id="emptyInspector"><div class="handwritten-art-banner" id="showTheArtBanner" role="button" tabindex="0" aria-label="show the Art - interactive handwriting"><svg class="handwritten-art-svg" viewBox="0 0 260 56" width="260" height="56" aria-hidden="true"><defs><filter id="artGlow" x="-20%" y="-20%" width="140%" height="140%"><feDropShadow dx="0" dy="1" stdDeviation="2" flood-color="#ff914d" flood-opacity="0.55"/></filter></defs><text x="4" y="42" class="art-script-text" filter="url(#artGlow)">show the Art.</text></svg><svg class="pen-tracer-nib" viewBox="0 0 24 24" aria-hidden="true"><path d="m18 2 4 4-14 14H4v-4L18 2zM14 6l4 4"/></svg></div><p>Click anything on the poster to change it.</p><div class="shortcut"><kbd>Ctrl D</kbd><span>Duplicate</span></div><div class="shortcut"><kbd>Del</kbd><span>Delete</span></div><div class="shortcut"><kbd>↑ ↓ ← →</kbd><span>Move by 1 px, or 10 with Shift</span></div><div class="shortcut"><kbd>Ctrl Z</kbd><span>Undo</span></div></div><div id="inspectorFields" class="hidden"></div></aside>
+</div><div id="toast" role="status" aria-live="polite"></div><input type="file" id="analysisInput" accept="image/png,image/jpeg,image/webp,image/svg+xml,.svg" hidden><input type="file" id="assetInput" accept="image/png,image/jpeg,image/webp,image/gif,image/bmp,image/avif,image/svg+xml,.svg" multiple hidden><input type="file" id="projectInput" accept="application/json,.json" hidden>
+<dialog id="postsDialog" class="template-dialog posts-dialog" aria-labelledby="postsTitle"><div class="template-dialog-top"><div><h2 id="postsTitle">Your posts</h2><p>Choose a post to open it on the live canvas.</p></div><button id="closePosts" aria-label="Close posts">✕</button></div><div class="posts-body"><input id="postsSearch" type="search" placeholder="Search posts" aria-label="Search posts"><p id="postsStatus" class="hint"></p><div id="postsGallery" class="posts-gallery"></div><p class="hint">Your posts are stored in this browser. Posts from AI agents are kept in the Studio's mcp-output folder. Use Open to import an older project file, and Save project to keep a backup.</p></div></dialog><dialog id="templateDialog" class="template-dialog" aria-labelledby="templatePreviewTitle"><div class="template-dialog-top"><div><h2 id="templatePreviewTitle"></h2><p id="templatePreviewDescription"></p></div><button id="closeTemplate" aria-label="Close template preview">✕</button></div><div class="template-dialog-image"><img id="templatePreviewImage" alt="Editable template preview"></div><div class="template-dialog-actions"><button id="favoriteTemplate">☆ Save favorite</button><button id="useTemplate" class="primary">Use this template ↗</button></div></dialog><dialog id="analysisReviewDialog" class="studio-modal" aria-labelledby="analysisReviewTitle">
+  <div class="modal-header">
+    <div>
+      <h2 id="analysisReviewTitle">Check the layers</h2>
+      <p><span id="analysisReviewCount"></span> Lines that were hard to read come first. Correct the words here if needed.</p>
+    </div>
+    <button type="button" class="modal-close-btn" id="closeAnalysisReview" aria-label="Close review">✕</button>
+  </div>
+  <div class="modal-body">
+    <div class="analysis-split-controls">
+      <span>Show</span>
+      <button type="button" class="segmented-btn active" id="viewSplitBtn">Both</button>
+      <button type="button" class="segmented-btn" id="viewOriginalBtn">Original</button>
+      <button type="button" class="segmented-btn" id="viewReconstructedBtn">Layers</button>
+    </div>
+    <div class="analysis-compare-container" id="analysisCompareContainer">
+      <div class="analysis-pane" id="paneOriginal">
+        <div class="analysis-pane-title">Original</div>
+        <img id="reviewOriginalImg" alt="Original source artwork">
+      </div>
+      <div class="analysis-pane" id="paneReconstructed">
+        <div class="analysis-pane-title">Rebuilt from the layers</div>
+        <canvas id="reviewReconstructedCanvas" width="600" height="600"></canvas>
+      </div>
+    </div>
+    <label class="toggle-line" style="margin-bottom:10px;">
+      <input type="checkbox" id="reviewRetainOriginal" checked>
+      Keep the original as a hidden layer
+    </label>
+    <div class="region-table-wrapper">
+      <table class="region-table">
+        <thead>
+          <tr>
+            <th>In the picture</th><th>Words or name</th><th>Add as</th>
+          </tr>
+        </thead>
+        <tbody id="analysisRegionTableBody">
+          <!-- Populated dynamically -->
+        </tbody>
+      </table>
+    </div>
+  </div>
+  <div class="modal-actions">
+    <button type="button" id="keepOriginalOnlyBtn">Add as one picture</button>
+    <button type="button" id="cancelAnalysisReview">Cancel</button>
+    <button type="button" class="primary" id="applyAnalysisReview">Add layers</button>
+  </div>
+</dialog>
+
+<dialog id="cutoutBrushDialog" class="studio-modal" aria-labelledby="cutoutBrushTitle">
+  <div class="modal-header">
+    <div>
+      <h2 id="cutoutBrushTitle">Erase or restore parts</h2>
+      <p>Brush over the picture to erase leftovers or bring details back.</p>
+    </div>
+    <button type="button" class="modal-close-btn" id="closeCutoutBrush" aria-label="Close cutout brush">✕</button>
+  </div>
+  <div class="modal-body">
+    <div class="cutout-workspace">
+      <div class="brush-toolbar">
+        <div class="brush-group">
+          <span>Tool:</span>
+          <button type="button" class="brush-tool-btn active" id="toolTypeBrush" title="Freehand brush mode">🖌 Brush</button>
+          <button type="button" class="brush-tool-btn" id="toolTypePoints" title="Assign points &amp; continuous lines to cut out edges">☡ Points &amp; Lines</button>
+        </div>
+        <div class="brush-group">
+          <span>Mode:</span>
+          <button type="button" class="brush-tool-btn active" id="brushModeErase">Erase</button>
+          <button type="button" class="brush-tool-btn" id="brushModeRestore">Restore</button>
+        </div>
+        <div class="brush-group brush-shape-group" id="brushShapeGroup">
+          <span>Shape:</span>
+          <button type="button" class="brush-tool-btn active" id="brushShapeRound" title="Round / Circle tip">● Round</button>
+          <button type="button" class="brush-tool-btn" id="brushShapeSquare" title="Square tip (sharp corners &amp; edges)">■ Square</button>
+          <button type="button" class="brush-tool-btn" id="brushShapeTriangle" title="Triangle tip (sharp angles &amp; vertices)">▲ Triangle</button>
+          <button type="button" class="brush-tool-btn" id="brushShapeDiamond" title="Diamond tip (45° beveled angles)">◆ Diamond</button>
+          <button type="button" class="brush-tool-btn" id="brushShapeCross" title="Precision Cross tip (crevices &amp; notches)">✚ Cross</button>
+        </div>
+        <div class="brush-group triangle-angle-controls" id="triangleAngleControls" style="display: none;">
+          <label class="brush-slider-label" title="Rotate triangle tip to carve along any edge orientation">
+            Angle: <input type="range" id="triangleAngleSlider" min="0" max="360" value="0" step="5"> <span id="triangleAngleVal">0°</span>
+          </label>
+          <div class="triangle-quick-angles">
+            <button type="button" class="brush-tool-btn mini active" data-triangle-angle="0" title="Point Up (0°)">↑ 0°</button>
+            <button type="button" class="brush-tool-btn mini" data-triangle-angle="90" title="Point Right (90°)">→ 90°</button>
+            <button type="button" class="brush-tool-btn mini" data-triangle-angle="180" title="Point Down (180°)">↓ 180°</button>
+            <button type="button" class="brush-tool-btn mini" data-triangle-angle="270" title="Point Left (270°)">← 270°</button>
+          </div>
+          <label class="brush-slider-label" title="Tip sharpness / corner vertex angle">
+            Tip angle: <input type="range" id="triangleApexSlider" min="20" max="110" value="60" step="5"> <span id="triangleApexVal">60°</span>
+          </label>
+        </div>
+        <div class="brush-group point-cut-controls" id="pointCutControls" style="display: none;">
+          <span>Trace:</span>
+          <button type="button" class="brush-tool-btn mini active" id="pointInputClick" title="Click point by point to form straight lines">● Click Points</button>
+          <button type="button" class="brush-tool-btn mini" id="pointInputContinuous" title="Hold and drag to stream continuous points">〰 Continuous Trace</button>
+          <div class="point-action-buttons">
+            <button type="button" class="brush-tool-btn mini primary-action" id="cutoutCutPolygon" title="Cut out the enclosed polygon area formed by points">✂ Cut Enclosed Area</button>
+            <button type="button" class="brush-tool-btn mini" id="cutoutCutLines" title="Cut along assigned line segments with brush thickness">╱ Cut Along Lines</button>
+            <button type="button" class="brush-tool-btn mini" id="cutoutUndoPoint" title="Remove the last assigned point">↶ Undo Point</button>
+            <button type="button" class="brush-tool-btn mini" id="cutoutClearPoints" title="Clear all points">✕ Clear</button>
+          </div>
+          <span class="point-count-badge" id="cutoutPointBadge">0 points</span>
+        </div>
+        <label class="brush-slider-label">
+          <span id="brushSizeLabelText">Brush size:</span> <input type="range" id="brushSizeSlider" min="4" max="100" value="24"> <span id="brushSizeVal">24px</span>
+        </label>
+        <label class="brush-slider-label">
+          Feathering: <input type="range" id="brushFeatherSlider" min="0" max="20" value="4"> <span id="brushFeatherVal">4px</span>
+        </label>
+        <div class="brush-group">
+          <span>Stage:</span>
+          <button type="button" class="brush-tool-btn" id="stageBgWhite">White</button>
+          <button type="button" class="brush-tool-btn" id="stageBgBlack">Black</button>
+          <button type="button" class="brush-tool-btn active" id="stageBgChecker">Checker</button>
+        </div>
+        <button type="button" class="brush-tool-btn" id="cutoutUndoAction" title="Undo last cut / brush stroke">↺ Undo</button>
+        <button type="button" id="resetBrushCanvas">Reset mask</button>
+      </div>
+      <div class="brush-canvas-stage bg-checker" id="brushCanvasStage">
+        <canvas id="cutoutPaintCanvas"></canvas>
+        <svg id="cutoutPointsOverlay" class="cutout-points-overlay" aria-hidden="true"></svg>
+        <div id="cutoutBrushCursor" class="cutout-brush-cursor" aria-hidden="true"></div>
+      </div>
+    </div>
+  </div>
+  <div class="modal-actions">
+    <button type="button" id="cancelCutoutBrush">Cancel</button>
+    <button type="button" class="primary" id="applyCutoutBrush">Apply changes</button>
+  </div>
+</dialog>
+
+<dialog id="versionHistoryDialog" class="studio-modal" aria-labelledby="versionHistoryTitle">
+  <div class="modal-header">
+    <div>
+      <h2 id="versionHistoryTitle">Version History &amp; Verifiable Recovery</h2>
+      <p>Browse saved checkpoints, timestamps, and restore any previous version.</p>
+    </div>
+    <button type="button" class="modal-close-btn" id="closeVersionHistory" aria-label="Close version history">✕</button>
+  </div>
+  <div class="modal-body">
+    <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:12px;">
+      <span class="hint" id="versionDbStatus">Connected to SQLite / PostgreSQL</span>
+      <button type="button" id="createManualVersionBtn">＋ Save Checkpoint Now</button>
+    </div>
+    <div id="versionListContainer" class="version-list">
+      <!-- Populated dynamically -->
+    </div>
+  </div>
+  <div class="modal-actions">
+    <button type="button" id="closeVersionHistoryBtn">Close</button>
+  </div>
+</dialog>
+<dialog id="canvasSizeDialog" aria-labelledby="canvasSizeTitle">
+ <form id="canvasSizeForm">
+ <h2 id="canvasSizeTitle">New canvas</h2>
+ <label class="select-label">Canvas size / aspect ratio<select id="canvasSizePreset">
+ <option value="source" id="canvasSourceOption">Same size as uploaded image</option>
+ <option value="current">Current canvas size</option>
+ <option value="1200x1200">Square · 1:1 · 1200 × 1200</option>
+ <option value="1080x1350">Portrait · 4:5 · 1080 × 1350</option>
+ <option value="1080x1920">Story · 9:16 · 1080 × 1920</option>
+ <option value="1920x1080">Landscape · 16:9 · 1920 × 1080</option>
+ <option value="1200x900">Landscape · 4:3 · 1200 × 900</option>
+ <option value="custom">Custom dimensions</option></select></label>
+ <div class="field-pair"><label class="field">Width (px)<input id="canvasSizeWidth" type="number" min="1" max="8192" step="1" required></label><label class="field">Height (px)<input id="canvasSizeHeight" type="number" min="1" max="8192" step="1" required></label></div>
+ <figure class="canvas-size-preview" aria-labelledby="canvasSizePreviewCaption">
+  <div class="canvas-size-preview-stage"><div id="canvasSizePreviewBoard"><img id="canvasSizePreviewImage" alt="Uploaded image fitted within the selected canvas" hidden></div></div>
+  <figcaption id="canvasSizePreviewCaption" aria-live="polite"></figcaption>
+ </figure>
+ <p id="canvasSizeHint" class="hint"></p><p id="canvasSizeError" role="alert"></p>
+ <div class="canvas-size-actions"><button id="cancelCanvasSize" type="button">Cancel</button><button id="confirmCanvasSize" type="submit" class="primary">Create canvas</button></div>
+ </form></dialog>
+<script src="account-store.js?v=5"></script><script src="brand-card.js?v=1"></script><script src="brand-form.js?v=4"></script><script src="assets.js"></script><script src="doom-mark-asset.js?v=2"></script><script src="styles-catalog.js?v=20261117-3d-text"></script><script src="shapes.js?v=20261213-import"></script><script src="design-tools.js?v=20261218"></script><script src="studio-pro.js?v=20261217"></script><script src="core.js?v=20261217-pro"></script><script src="vendor/polygon-clipping.umd.min.js?v=0.15.7"></script><script src="editor-ops.js?v=20261218d"></script>
+  <script src="mockups.js?v=20261218"></script><script src="template-library.js?v=20261217"></script><script src="templates.js?v=20261217-sections"></script><script src="templates-ui.js?v=20261217-sections"></script><script src="posts.js?v=20261215-login"></script><script src="source-style.js?v=20261110"></script><script src="repair-ui.js?v=20261110-qwen"></script><script src="project-archive.js?v=20261110-native"></script><script src="image-import.js?v=20261219"></script><script src="data-components.js?v=20261204-charts"></script><script src="chart-examples.js?v=2"></script><script src="chart-builder.js?v=20261215"></script><script src="studio-fonts.js?v=20261214-fonts"></script><script src="studio-solid.js?v=20261213-agents"></script><script src="app.js?v=20261217-editor"></script>
+<script src="ui-icons.js?v=20261214"></script><script src="studio-video-bridge.js?v=20261214-atmosphere"></script><script src="three-scene.js?v=1"></script><script src="three-maker.js?v=20261213-agents"></script><script src="atmosphere-studio.js?v=2"></script><script src="studio-layout.js?v=20261214"></script><script src="editor-ui.js?v=20261218c"></script><script src="editor-team.js?v=20261218b"></script><script src="doom-mark.js?v=2"></script>
+ </body></html>

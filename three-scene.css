@@ -1,0 +1,13 @@
+/* 3D scene editor (three-scene.js). Built on the maker's dialog (three-maker.css). */
+.m3s .m3d-card{width:min(1400px,97vw);height:min(860px,95dvh)}
+.m3s .m3d-head button{margin-left:0}
+.m3s .m3d-objects button{min-height:40px;justify-content:center}
+.m3s .m3d-stage{--m3d-back:#17171b}
+.m3s .m3d-stage canvas{cursor:default}
+.m3s-frame{position:absolute;left:50%;top:50%;transform:translate(-50%,-50%);border:1px dashed rgba(255,255,255,.28);pointer-events:none}
+.m3s-modes{position:absolute;left:12px;top:12px;z-index:2;display:flex;flex-wrap:wrap;gap:6px}
+.m3s-modes button{min-height:34px;padding:6px 10px;font-size:12px;background:var(--paper)}
+.m3s-modes kbd{margin-left:4px;padding:0;border:0;background:none;font-size:10px;opacity:.6}
+.m3s-list{margin:0;padding:0;list-style:none;display:grid;gap:4px}
+.m3s-list button{width:100%;justify-content:flex-start;min-height:34px;padding:6px 10px;font-size:12px}
+.m3s .m3d-right{gap:20px;padding-bottom:20px}

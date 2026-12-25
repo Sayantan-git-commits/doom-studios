@@ -1,0 +1,14 @@
+const assert=require('node:assert/strict'),C=require('./core.js');
+const p=C.blank();
+const text=C.text('FLOATING',10,10,30,'#121212',{previewSrc:'data:image/png;base64,AA==',backgroundEnabled:true,backgroundColor:'#e4fff6'});
+const bg=C.layer('shape',{name:'Clean background',role:'background',shape:'rectangle',color:'#f0eeee',backgroundMode:'mixed',backgroundCorners:['#f0eeee','#eeeeff','#fff4ee','#eeeeee'],x:0,y:0,w:1200,h:1200,locked:true});
+const image=C.layer('image',{src:'data:image/png;base64,AA=='}),ribbon=C.layer('ribbon',{text:'',role:'ribbon',color:'#2244dd',size:30,fold:20,curve:0});
+p.layers=[text,image,bg,ribbon];C.cleanLayerStack(p);C.validate(p);
+assert.deepEqual(p.layers.map(t=>t.id),[bg.id,ribbon.id,image.id,text.id]);
+assert.equal(text.backgroundEnabled,false);assert.equal(text.previewSrc,undefined);
+assert.equal(p.background.visible,false);assert.equal(p.background.count,0);
+let svg=C.svg(p);assert(svg.includes('linearGradient'));assert(!svg.includes('data-component-background'));
+assert.equal((svg.match(/<image /g)||[]).length,1,'Only the separate picture stays a bitmap');
+bg.backgroundMode='solid';bg.color='#ffffff';svg=C.svg(p);assert(svg.includes('fill="#ffffff"'));assert(!svg.includes('-bottom)'));
+const bad=JSON.parse(JSON.stringify(p));bad.layers[0].backgroundCorners=['url(bad)'];assert.throws(()=>C.validate(bad),/background corners/);
+console.log('PASS: clean editable background, floating text, layer order, solid/mixed export and invalid colors.');

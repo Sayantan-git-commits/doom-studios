@@ -1,0 +1,11 @@
+const assert=require('node:assert/strict'),C=require('./core.js'),K=require('./styles-catalog.js');
+const crypto=require('node:crypto');
+for(const[type,styles]of[['ribbon',K.ribbonStyles],['sticker',K.stickerStyles]]){const results=new Set();for(const style of styles){const t=C.layer(type,{style,w:400,h:150,text:'Company update',textColor:'#112350',size:32,fold:20,curve:8,points:16});const s={...C.blank(),layers:[t]};C.validate(s);const svg=C.svg(s);assert(!/NaN|undefined/.test(svg));results.add(crypto.createHash('sha256').update(K.decoration(t)).digest('hex'));C.validate(JSON.parse(JSON.stringify(s)));}assert.equal(results.size,styles.length,'styles must have distinct geometry');}
+const s=C.beta();const original=s.layers.length;C.removeRibbons(s);C.validate(s);assert.equal(s.background.visible,false);assert(s.layers.length<original);assert(!s.layers.some(t=>t.type==='ribbon'));assert(!C.svg(s).includes('stroke="url(#blueRibbon)"'));s.background.count=0;s.background.visible=true;C.validate(s);assert(!C.svg(s).includes('stroke="url(#blueRibbon)"'));
+const hidden=C.layer('sticker',{visible:false,text:'HIDDEN',size:25,points:16});s.layers.push(hidden);assert(!C.svg(s).includes('HIDDEN'));
+const arrangements=new Set();for(const style of K.backgroundStyles){const b=C.blank();b.background.seed=123;b.background.style=style;b.background.count=3;b.background.visible=true;b.background.mode='legacy';C.validate(b);arrangements.add(C.svg(b));}assert.equal(arrangements.size,K.backgroundStyles.length);
+for(const kind of ['announcement','feature','hiring','event','quote']){const t=C.companyTemplate(kind);C.validate(t);assert(t.layers.length>=5);assert(C.svg(t).includes('yourwebsite.com'));}
+const old=C.beta();delete old.background.style;delete old.background.visible;C.validate(old);assert(C.svg(old));
+const bad=C.blank();bad.background.style='<script>';assert.throws(()=>C.validate(bad));
+const unknown=C.blank();unknown.layers.push(C.layer('sticker',{style:'unknown',text:'x',size:20,points:16}));assert.throws(()=>C.validate(unknown));
+console.log(`PASS: ${K.ribbonStyles.length} ribbon styles, ${K.stickerStyles.length} sticker styles, ${K.backgroundStyles.length} arrangements, visibility, removal, templates, round trips and legacy compatibility.`);

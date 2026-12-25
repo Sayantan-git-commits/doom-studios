@@ -1,0 +1,26 @@
+<!doctype html><meta charset="utf-8"><title>DOOM 3D Library</title>
+<script type="importmap">{"imports":{"three":"./vendor/three/build/three.module.js","three/addons/":"./vendor/three/examples/jsm/"}}</script>
+<style>body{margin:0;padding:24px;background:#000;color:#fff6e6;font:14px system-ui}h1{margin:0 0 4px;font-size:24px}p{margin:0 0 20px;color:#999}
+#g{display:grid;grid-template-columns:repeat(auto-fill,minmax(260px,1fr));gap:16px}figure{margin:0;background:#0d0f0e;border:1px solid #222;border-radius:14px;padding:12px}
+canvas{width:100%;aspect-ratio:1;display:block}figcaption{margin-top:8px}code{color:#ff914d}</style>
+<h1>DOOM 3D Library</h1><p id="n">Loading…</p><div id="g"></div>
+<script type="module">
+import * as L from './studio3d.js'
+import * as THREE from 'three'
+import {brandMark} from './doom.js'
+const items=[...L.PRESETS.filter(p=>!p.needsScreen&&p.id!=='doom-logo').map(p=>[p.label,p.id,{}]),
+ ...['check','star','heart','bolt','gem','arrow'].map(s=>['Shape: '+s,'made',{shape:s,color:'#3ddc97',finish:'glossy'}])]
+const cards=[]
+// the logo draws itself: it needs its own renderer and the graph-climb step
+{const f=document.createElement('figure');f.innerHTML='<canvas width="520" height="520"></canvas><figcaption>DOOM logo &nbsp;<code>doom-logo</code></figcaption>';g.append(f)
+ const r=new THREE.WebGLRenderer({antialias:true,alpha:true});r.setSize(520,520,false);r.toneMapping=THREE.NeutralToneMapping
+ const mark=await brandMark({width:520,height:520},r),x=f.querySelector('canvas').getContext('2d')
+ const spin=ms=>{const t=ms/1000;mark.grow(Math.min(1,(t%5)/1.6),0);mark.group.rotation.y=.3*Math.sin(t*.9);r.render(mark.scene,mark.camera);x.clearRect(0,0,520,520);x.drawImage(r.domElement,0,0);requestAnimationFrame(spin)};requestAnimationFrame(spin)}
+for(const [label,id,o] of items){const f=document.createElement('figure');f.innerHTML=`<canvas width="520" height="520"></canvas><figcaption>${label} &nbsp;<code>${id}</code></figcaption>`;g.append(f)
+ const spec=L.specFor(id,o,{animated:true});try{await L.prepare(spec);cards.push([spec,f.querySelector('canvas')])}catch(e){f.querySelector('figcaption').append(' failed: '+e.message)}}
+n.textContent=(cards.length+1)+' components, live'
+function tick(ms){for(const [spec,c] of cards){const r=c.getBoundingClientRect();if(r.bottom<0||r.top>innerHeight)continue
+ const a=L.aspect(spec),w=Math.round(a>=1?520:520*a),img=L.renderFrame(spec,{t:ms/1000,width:w,loop:'sway'});if(!img)continue
+ const x=c.getContext('2d');x.clearRect(0,0,520,520);x.drawImage(img,(520-img.width)/2,(520-img.height)/2)}requestAnimationFrame(tick)}
+requestAnimationFrame(tick)
+</script>

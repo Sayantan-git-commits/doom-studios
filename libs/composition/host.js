@@ -1,0 +1,227 @@
+/* DOOM Composition Runtime: the editor's side. One sandboxed frame per composition clip.
+ *
+ * Isolation: the frame is sandbox="allow-scripts" (opaque origin: no cookies, no storage, no access to this page),
+ * and its Content-Security-Policy allows no network at all except the Studio's own /libs/ (three.js, GSAP, this
+ * runtime) and /fonts/. Files the code needs come in as bytes ("assets"), checked and fetched here. A frame is not a
+ * complete security boundary on its own; renders also run in a browser that can reach only this Studio (studio_render.py).
+ *
+ * The editor asks for a picture at time t and gets an ImageBitmap. Preview asks are merged (only the newest time is
+ * drawn); export asks wait for the exact frame.
+ */
+(function (root) {
+  'use strict';
+  const M = root.DoomCompositionManifest, C = root.DoomClock;
+  const INIT_LIMIT = 60000, FRAME_LIMIT = 30000;
+  const runtimes = new Map();     // clip id -> runtime
+  const listeners = new Set();
+  const origin = () => root.location.origin;
+
+  function buildKey(m, fps) {
+    return JSON.stringify([m.source, m.html || '', m.css || '', m.modules || 0, m.files || 0, m.deps, m.capture, m.width, m.height, m.seed, m.assets, m.duration, m.hasSpeaker, fps]);
+  }
+
+  function srcdoc(m) {
+    const o = origin(), lib = `${o}/libs`;
+    const csp = [`base-uri 'none'`, `form-action 'none'`, `default-src 'none'`, `script-src ${lib}/ ${o}/lib3d/ 'unsafe-inline' data:`, `style-src 'unsafe-inline'`, `img-src data: blob:`,
+      `font-src data: blob: ${o}/fonts/ ${lib}/`, `connect-src blob: data: ${o}/fonts/`, `media-src blob: data:`, `worker-src blob:`].join('; ');
+    const map = { imports: { 'doom/model': o+'/lib3d/model-file.js', 'doom/components/': `${lib}/composition/components/`, three: `${o}/lib3d/vendor/three/build/three.module.js`, 'three/addons/': `${o}/lib3d/vendor/three/examples/jsm/` } };
+    for (const [name, code] of Object.entries(m.modules || {})) map.imports[name] = 'data:text/javascript;charset=utf-8,' + encodeURIComponent(code);
+    const deps = m.deps.includes('gsap') ? `<script src="${lib}/composition/vendor/gsap.min.js"></script>\n` : '';
+    const top = `<!doctype html>\n<html data-studio="${o}" data-source-line="@@LINE@@"><head><meta charset="utf-8">\n`
+      + `<meta http-equiv="Content-Security-Policy" content="${csp}">\n`
+      + `<script type="importmap">${JSON.stringify(map).replace(/</g, '\\u003c')}</script>\n`
+      + `<style>html,body{margin:0;width:${m.width}px;height:${m.height}px;overflow:hidden;background:transparent}</style>\n`
+      + (m.css ? `<style>${m.css.replace(/<\/style/gi, '<\\/style')}</style>\n` : '')
+      + `<script src="${lib}/composition/clock.js"></script>\n<script src="${lib}/composition/manifest.js"></script>\n${deps}`
+      + `<script src="${lib}/composition/sandbox.js"></script>\n</head><body>${m.html || ''}\n<script type="module">\n`;
+    const line = top.split('\n').length - 1;
+    return top.replace('@@LINE@@', String(line)) + m.source.replace(/<\/script/gi, '<\\/script') + '\n</script></body></html>';
+  }
+
+  async function fetchAssets(m, fetchFile) {
+    const out = {}, transfer = [];
+    for (const [name, id] of Object.entries(m.assets)) {
+      const got = await fetchFile(id);
+      out[name] = got; transfer.push(got.bytes);
+    }
+    return { assets: out, transfer };
+  }
+
+  const defaultFetch = async id => {
+    const r = await fetch(`/api/video/file/${encodeURIComponent(id)}`, { credentials: 'same-origin' });
+    if (!r.ok) throw Error(`The asset "${id}" could not be read from the media library (${r.status}).`);
+    return { bytes: await r.arrayBuffer(), type: (r.headers.get('Content-Type') || '').split(';')[0], name: id };
+  };
+
+  function make(clip, { fps, canvas, fetchFile = defaultFetch }) {
+    const wrong = [];
+    const m = M.clean(clip, { say: w => wrong.push(w), canvas });
+    m.fps = fps; m.hasSpeaker=!!clip.speaker; m.duration = clip.sourceDuration ?? clip.duration;
+    const r = { id: clip.id, key: buildKey(m, fps), manifest: m, status: 'loading', error: wrong.length ? { message: wrong.join(' '), where: 'manifest' } : null,
+      parameters: [], objects: [], frame: null, latest: null, pending: new Map(), next: 1, queue: Promise.resolve(), want: null, busy: false };
+    runtimes.set(clip.id, r);
+    if (r.error) { r.status = 'error'; r.ready = Promise.reject(Error(r.error.message)); r.ready.catch(() => {}); tell(r); return r; }
+    const f = document.createElement('iframe');
+    f.setAttribute('sandbox', 'allow-scripts');
+    f.setAttribute('aria-hidden', 'true'); f.tabIndex = -1; f.title = 'Composition';
+    f.style.cssText = `position:fixed;left:-${m.width + 400}px;top:0;width:${m.width}px;height:${m.height}px;border:0;opacity:0;pointer-events:none`;
+    r.frame = f;
+    r.ready = new Promise((ok, no) => {
+      const limit = setTimeout(() => no(Error('The composition took too long to start.')), INIT_LIMIT);
+      r.onLoaded = async () => {
+        try {
+          const { assets, transfer } = await fetchAssets(m, fetchFile);
+          if (runtimes.get(r.id) !== r) return;
+          r.port.postMessage({ type: 'init', manifest: m, params: m.params, overrides: m.overrides || {}, assets }, transfer);
+        } catch (e) { clearTimeout(limit); no(e); }
+      };
+      r.onReady = d => {
+        clearTimeout(limit);
+        r.parameters = d.parameters.slice(0, M.LIMITS.params).map(M.cleanParameter).filter(Boolean);
+        r.objects = d.objects.slice(0,200).filter(o => M.validId(o?.id));
+        r.live = d.live === true; r.status = 'ready'; tell(r); ok(r); };
+      r.onFatal = e => { clearTimeout(limit); no(Error(describe(e))); };
+    });
+    r.ready.catch(e => { if(runtimes.get(r.id)!==r)return; r.status = 'error'; r.error = r.error || { message: e.message }; tell(r); });
+    f.srcdoc = srcdoc(m);
+    document.body.append(f);
+    return r;
+  }
+
+  function describe(e) { return e ? `${e.message}${e.line ? ` (line ${e.line} of the source)` : ''}` : 'The composition stopped.'; }
+
+  // The bootstrap runs before the source module and transfers one private channel.
+  // Ignore any subsequent window messages, including lookalike ready/frame events.
+  root.addEventListener('message', e => {
+    if (e.data?.type !== 'composition-port' || !e.ports[0] || e.origin !== 'null') return;
+    for (const r of runtimes.values()) {
+      if (!r.frame || r.port || e.source !== r.frame.contentWindow) continue;
+      r.port = e.ports[0];
+      r.port.onmessage = ({data}) => receive(r,data);
+      r.onLoaded();
+      break;
+    }
+  });
+
+  function receive(r,d) {
+    if (runtimes.get(r.id)!==r || !d) return;
+    if (d.type === 'ready' && r.status === 'loading') r.onReady(d);
+    else if (d.type === 'error') {
+      r.error = d.error;
+      if (r.status === 'loading') r.onFatal(d.error);
+      else { r.status = 'error'; tell(r); }
+    } else if (['frame','updated','failed'].includes(d.type)) {
+      const p = r.pending.get(d.req);
+      if (!p) { d.bitmap?.close?.(); return; }
+      r.pending.delete(d.req);
+      clearTimeout(p.limit);
+      if(d.type==='failed') p.no(Error(describe(d.error)));
+      else p.ok(d);
+    }
+  }
+
+  function ask(r, msg, transfer = []) {
+    return new Promise((ok, no) => {
+      if (runtimes.get(r.id) !== r || !r.frame?.contentWindow) return no(Error('The composition was closed.'));
+      const req = r.next++;
+      const limit = setTimeout(() => { r.pending.delete(req); no(Error('The composition did not answer in time.')); }, FRAME_LIMIT);
+      r.pending.set(req, { ok, no, limit });
+      r.port.postMessage({ ...msg, req }, transfer);
+    });
+  }
+
+  /** The runtime for a clip, made or remade when its code changed. Params and overrides go over live. */
+  function get(clip, opts) {
+    let r = runtimes.get(clip.id);
+    const wrong = [], m = M.clean(clip, { say: w => wrong.push(w), canvas: opts.canvas });
+    m.hasSpeaker=!!clip.speaker; m.duration=clip.sourceDuration ?? clip.duration;
+    const key = buildKey(m, opts.fps);
+    if (r && (r.key !== key || !!wrong.length !== (r.error?.where === 'manifest'))) { dispose(clip.id); r = null; }
+    if (!r) r = make(clip, opts);
+    const live = JSON.stringify([m.params,m.overrides || {}]);
+    if (r.sent === undefined) r.sent = live;
+    if (r.sent !== live) {
+      if (!r.live || r.status !== 'ready') { dispose(clip.id); return get(clip,opts); }
+      r.sent = live;
+      r.latest?.bitmap?.close();
+      r.latest = null;
+      r.queue = r.queue.then(() => ask(r, {type:'update',params:m.params,overrides:m.overrides || {}}))
+        .then(d => {
+          if (runtimes.get(r.id)!==r) return;
+          if (!d.live) {
+            dispose(r.id);
+            r.replacement = get(clip,opts);
+            tell(r.replacement);
+          } else {
+            r.latest?.bitmap?.close();
+            r.latest = null;
+          }
+        }).catch(e => {
+          if (runtimes.get(r.id)!==r) return;
+          r.status='error'; r.error ||= {message:e.message}; tell(r);
+        });
+    }
+    return r;
+  }
+
+  /** The exact frame at time t (seconds of the composition's own clock). */
+  function frame(clip, t, opts) {
+    const r = get(clip, opts);
+    r.want = null; // any queued preview is superseded by this exact frame
+    const job = r.queue.then(() => r.ready).then(async () => {
+      if (r.replacement) return frame(clip,t,opts);
+      if (r.error) throw Error(describe(r.error));
+      const speech=opts.speech??null;
+      const d = await ask(r, {type:'frame',t,speech});
+      if (r.latest?.bitmap && r.latest.bitmap !== d.bitmap) r.latest.bitmap.close?.();
+      r.latest = { t: d.t, bitmap: d.bitmap, speech:JSON.stringify(speech) };
+      return r.latest;
+    });
+    r.queue = job.catch(() => {});
+    return job;
+  }
+
+  /** For the preview: the newest picture there is, and a request for time t if it is not that one. */
+  function peek(clip, t, opts, redraw) {
+    const r = get(clip, opts);
+    if (r.status === 'error') return { error: r.error, bitmap: null };
+    if (!r.latest || Math.abs(r.latest.t - t) > 1e-6 || r.latest.speech !== JSON.stringify(opts.speech??null)) {
+      r.want = {clip,t,opts};
+      if (!r.busy) {
+        r.busy = true;
+        const run = () => { const w = r.want; r.want = null; frame(w.clip, w.t, w.opts).then(() => redraw?.(), e => { if(runtimes.get(r.id)!==r)return; r.status='error'; r.error ||= { message: e.message }; redraw?.(); })
+          .finally(() => { if (r.want != null && runtimes.get(clip.id) === r) run(); else r.busy = false; }); };
+        run();
+      }
+    }
+    return { bitmap: r.latest?.bitmap || null, t: r.latest?.t, error: r.status === 'error' ? r.error : null };
+  }
+
+  function dispose(id) {
+    const r = runtimes.get(id); if (!r) return;
+    runtimes.delete(id);
+    for (const p of r.pending.values()) { clearTimeout(p.limit); p.no(Error('The composition was closed.')); }
+    r.latest?.bitmap?.close?.();
+    if (r.status==='loading') r.onFatal?.({message:'The composition was closed.'});
+    const close = () => { r.port?.close(); r.frame?.remove(); };
+    if (r.port && r.status==='ready') {
+      const limit = setTimeout(close,250);
+      r.port.onmessage = ({data}) => {
+        data.bitmap?.close?.();
+        if(data.type==='disposed'){clearTimeout(limit);close();}
+      };
+      r.port.postMessage({type:'dispose'});
+    } else close();
+  }
+
+  /** Close the frames of clips that are gone. */
+  function prune(ids) { for (const id of [...runtimes.keys()]) if (!ids.has(id)) dispose(id); }
+
+  function info(id) {
+    const r = runtimes.get(id);
+    return r ? { status: r.status, error: r.error, parameters: r.parameters, objects: r.objects } : null;
+  }
+  function tell(r) { for (const fn of listeners) try { fn(r.id); } catch (_) {} }
+
+  root.DoomCompositions = { get, frame, peek, dispose, prune, info, srcdoc, buildKey, onChange: fn => listeners.add(fn), mapTime: C.mapTime };
+})(window);

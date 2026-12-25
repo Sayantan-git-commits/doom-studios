@@ -1,0 +1,33 @@
+# Everything the Studio server and its agent tools (MCP) need, in one file. Linux and Windows.
+# Install: pip install -r requirements-studio.txt   then: python -m playwright install --with-deps chromium
+# System packages (Debian/Ubuntu): ffmpeg (with libvpx and libopus, as Debian ships it), espeak-ng (Hindi and other
+# voices), fonts-noto-core fonts-noto-cjk fonts-noto-color-emoji, and Node.js 20 or newer on PATH.
+
+# Agent tools
+mcp>=2.2,<3
+
+# Pictures, charts and photo tools
+Pillow>=10
+numpy>=1.24
+scipy>=1.11
+matplotlib>=3.8
+opencv-python-headless>=4.10      # LaMa eraser, face finding (YuNet) for auto reframe
+rembg[cpu]==2.0.86                 # background removal for pictures and video cutouts
+onnxruntime>=1.16
+fonttools>=4.50                    # install_fonts.py builds the open stand-in fonts
+
+# Browser rendering (posters, video frames, 3D, exports)
+playwright>=1.50
+
+# Voices, captions and music
+kokoro-onnx>=0.6,<1
+phonemizer>=3.3,<4
+faster-whisper>=1.2,<2
+
+# Reading text in imported pictures when Windows OCR is not there (Linux)
+easyocr>=1.7
+torch>=2.2                         # CPU build is enough: pip install torch --index-url https://download.pytorch.org/whl/cpu
+
+# Optional services, used only when their keys are set
+pg8000>=1.30                       # PostgreSQL (PGHOST, PGUSER, PGPASSWORD, PGDATABASE) instead of the SQLite file
+anthropic>=0.40                    # ANTHROPIC_API_KEY: better translation

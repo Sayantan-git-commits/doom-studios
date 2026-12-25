@@ -1,0 +1,9 @@
+{
+  "name": "doom-studio-node-tools",
+  "private": true,
+  "description": "Node tools the Studio server runs: browser renders and checks. The polygon library used by editor-ops.js is in vendor/.",
+  "dependencies": {
+    "playwright": "^1.65.1",
+    "playwright-core": "^1.65.1"
+  }
+}

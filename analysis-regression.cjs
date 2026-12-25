@@ -1,0 +1,51 @@
+// Simulated upload: verify detected layers, source preservation, undo and failure handling.
+const fs=require('node:fs'),vm=require('node:vm');
+const setup=fs.readFileSync('ui-smoke.cjs','utf8').split("for(const f of ['styles-catalog.js'")[0];
+const test=`
+El.prototype.prepend=function(...items){this.children.unshift(...items);};
+ctx.FileReader=class {readAsDataURL(){this.result='data:image/png;base64,AA==';this.onload();}};
+El.prototype.getContext=function(){return {drawImage(){},getImageData(x,y,w,h){return {data:Uint8ClampedArray.from({length:w*h*4},(_,i)=>[224,237,245,255][i%4])};}};};
+ctx.Image=class {set src(value){this.naturalWidth=800;this.naturalHeight=400;this.onload();}};
+let fail=false,many=false;
+ctx.fetch=async()=>fail?{ok:false,status:500}:{ok:true,json:async()=>({width:800,height:400,foreground:'AA==',background:'AA==',components:many?Array.from({length:60},(_,i)=>({kind:'foreground',name:'Detail '+i,x:i*10,y:10,w:3,h:3,src:'AA=='})):[{kind:'shape',name:'rectangle',shape:'rectangle',color:'#00aa33',x:400,y:100,w:40,h:40,src:'AA==',insetLeft:.1,insetRight:.1,insetTop:.1,insetBottom:.1},{kind:'shape',name:'custom-mask',shape:'custom-mask',color:'#ccaa00',x:500,y:100,w:30,h:30,src:'AQ==',maskWidth:3,maskHeight:3,runs:[[1,0,1],[0,1,3],[1,2,1]]},{kind:'foreground',role:'logo',name:'Logo 1',x:20,y:20,w:100,h:100,src:'AA=='},{kind:'text',name:'Hello',text:'Hello',color:'#ab1234',x:80,y:40,w:160,h:40,src:'AA=='}],lines:[{text:'Hello',x:80,y:40,w:160,h:40}]})};
+for(const f of ['styles-catalog.js','shapes.js','core.js','templates.js','templates-ui.js','app.js'])vm.runInContext(fs.readFileSync(f,'utf8'),ctx,{filename:f});
+const upload=()=>ids.analysisInput.onchange({target:{files:[{size:100,type:'image/png',name:'sample.png'}],value:'x'}});
+(async()=>{
+ await upload();let project=JSON.parse(storage.get('doom-studio-project'));
+ assert.equal(project.layers.length,6);assert.equal(project.layers[0].name,'sample.png — original reference');
+ assert.equal(project.layers[0].visible,false);assert.equal(project.layers[1].locked,true);assert.equal(project.layers[2].type,'shape');assert.equal(project.layers[2].shape,'rectangle');assert.equal(project.layers[3].shape,'custom-mask');assert.notEqual(project.layers[4].visible,false);assert.equal(project.layers[5].type,'text');assert.equal(project.layers[5].text,'Hello');assert.equal(project.layers[5].color,'#ab1234');assert.equal(project.layers[5].previewSrc,'data:image/png;base64,AA==');
+ assert.equal(project.layers[4].type,'image');assert.equal(project.layers[4].role,'logo');assert.equal(project.layers[5].x,120);assert.equal(project.layers[5].y,360);
+
+ const walk=e=>[e,...e.children.flatMap(walk)];
+ ids.layerList.children[4].click();
+ let left=walk(ids.inspectorFields).find(e=>e.id==='prop-x');
+ assert.equal(left.disabled,true);left.value='99';left.oninput();left.onchange();
+ const align=walk(ids.inspectorFields).find(e=>e.textContent==='Align left');
+ assert.equal(align.disabled,true);align.click();
+ assert.equal(JSON.parse(storage.get('doom-studio-project')).layers[1].x,0);
+ walk(ids.inspectorFields).find(e=>e.textContent==='Unlock layer').click();
+ left=walk(ids.inspectorFields).find(e=>e.id==='prop-x');assert.equal(left.disabled,false);
+ left.value='12';left.oninput();left.onchange();assert.equal(JSON.parse(storage.get('doom-studio-project')).layers[1].x,12);
+ ids.undo.click();ids.undo.click();
+ ctx.StudioCore.validate(project);assert(ids.canvasMount.innerHTML.includes('data:image/png;base64,AA=='));
+ ids.layerList.children[0].click();walk(ids.inspectorFields).find(e=>e.textContent==='Keep as logo image').click();
+ let preservedLogo=JSON.parse(storage.get('doom-studio-project')).layers[5];
+ assert.equal(preservedLogo.type,'image');assert.equal(preservedLogo.role,'logo');assert.equal(preservedLogo.src,'data:image/png;base64,AA==');assert.equal(preservedLogo.previewSrc,undefined);
+ ctx.StudioCore.validate(JSON.parse(storage.get('doom-studio-project')));ids.undo.click();
+ const invalid=JSON.parse(JSON.stringify(project));invalid.layers[5].previewSrc='https://example.com/untrusted.png';assert.throws(()=>ctx.StudioCore.validate(invalid),/Invalid text preview/);const invalidMask=JSON.parse(JSON.stringify(project));invalidMask.layers[3].runs=[[3,0,2]];assert.throws(()=>ctx.StudioCore.validate(invalidMask),/Invalid shape/);
+ const vector=JSON.parse(JSON.stringify(project));delete vector.layers[3].previewSrc;ctx.StudioCore.validate(vector);assert(ctx.StudioCore.svg(vector).includes('fill="#ccaa00"'));
+ ids.layerList.children[3].click();const shapeColor=ids.inspectorFields.children.find(e=>e.children[0]?.textContent==='Color').children[1];shapeColor.value='#113355';shapeColor.oninput();shapeColor.onchange();project=JSON.parse(storage.get('doom-studio-project'));assert.equal(project.layers[2].previewSrc,undefined);assert.equal(project.layers[2].color,'#113355');assert(ids.canvasMount.innerHTML.includes('translate(6 6)'));ids.undo.click();
+ ids.layerList.children[0].click();const field=ids.inspectorFields.children.find(e=>e.children[0]?.textContent==='Text').children[1];field.value='Changed';field.oninput();field.onchange();
+ project=JSON.parse(storage.get('doom-studio-project'));assert.equal(project.layers[5].text,'Changed');assert.equal(project.layers[5].previewSrc,undefined);assert.match(ids.canvasMount.innerHTML,/>Changed</);ids.undo.click();
+ let library=JSON.parse(storage.get('doom-studio-analyzed-assets'));assert.equal(library.length,2);assert.equal(library[0].category,'artwork');assert.equal(library[1].type,'vector-shape');assert.equal(ids.analyzedArtworkGallery.children.length,1);assert.equal(ids.userShapeGallery.children.length,1);
+ await ids.userShapeGallery.children[0].children[0].onclick();project=JSON.parse(storage.get('doom-studio-project'));assert.equal(project.layers.at(-1).shape,'custom-mask');ctx.StudioCore.validate(project);const customColor=ids.inspectorFields.children.find(e=>e.children[0]?.textContent==='Color').children[1];customColor.value='#663399';customColor.oninput();customColor.onchange();project=JSON.parse(storage.get('doom-studio-project'));assert.equal(project.layers.at(-1).previewSrc,undefined);assert(ids.canvasMount.innerHTML.includes('fill="#663399"'));ids.undo.click();ids.undo.click();
+ ids.analysisCategory.value='sticker';await upload();library=JSON.parse(storage.get('doom-studio-analyzed-assets'));assert.equal(library.length,3);assert.equal(library[2].category,'sticker');assert.equal(ids.userStickerGallery.children.length,1);
+ ids.userStickerGallery.children[0].children[1].click();assert.equal(JSON.parse(storage.get('doom-studio-analyzed-assets')).length,2);
+ ids.undo.click();
+ ids.undo.click();project=JSON.parse(storage.get('doom-studio-project'));assert.equal(project.layers.length,0);
+ many=true;await upload();project=JSON.parse(storage.get('doom-studio-project'));assert.equal(project.layers.length,62,'All 60 details survive upload');ctx.StudioCore.validate(project);ids.undo.click();many=false;
+ fail=true;await upload();assert.equal(JSON.parse(storage.get('doom-studio-project')).layers.length,0);
+ assert.match(ids.toast.textContent,/failed/i);assert.equal(ids.analyzeImage.disabled,false);
+ console.log('PASS: image analysis creates source and detected layers, undo restores canvas, and failures preserve the project.');
+})().catch(e=>{console.error(e);process.exitCode=1;});`;
+vm.runInThisContext(`(function(require,process){${setup}\n${test}\n})`,{filename:'analysis-harness.cjs'})(require,process);

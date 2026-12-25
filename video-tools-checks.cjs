@@ -1,0 +1,51 @@
+'use strict';
+// Uses the Cut, Effects, Music and Words panels of the video editor the way a person does, then exports and compares the film with the preview.
+// Needs a running Studio server with ffmpeg. STUDIO_URL (default http://127.0.0.1:8770), VIDEO_SPEECH=<file with speech> for the Words part, VIDEO_SHOTS=<folder> for pictures.
+require('./check-login.cjs');
+const assert=require('node:assert/strict'),fs=require('fs'),os=require('os'),path=require('path'),{execFileSync}=require('child_process'),{chromium}=require('playwright');
+const BASE=process.env.STUDIO_URL||'http://127.0.0.1:8770',SHOTS=process.env.VIDEO_SHOTS||'',SPEECH=process.env.VIDEO_SPEECH||'';
+(async()=>{const tmp=fs.mkdtempSync(path.join(os.tmpdir(),'doom-video-tools-')),ids=[],ff=(...a)=>execFileSync('ffmpeg',['-v','error','-y',...a]);
+ ff('-f','lavfi','-i','testsrc2=s=1280x720:r=30:d=6','-f','lavfi','-i','sine=f=440:d=6','-c:v','libx264','-pix_fmt','yuv420p','-c:a','aac','-shortest',path.join(tmp,'tools-one.mp4'));
+ ff('-f','lavfi','-i','mandelbrot=s=720x1280:r=30','-t','5','-c:v','libx264','-pix_fmt','yuv420p',path.join(tmp,'tools-two.mp4'));
+ const up=async f=>{const r=await fetch(`${BASE}/api/video/upload?name=${encodeURIComponent(path.basename(f))}`,{method:'POST',body:fs.readFileSync(f)}),d=await r.json();assert.equal(r.status,200,d.error);const m=d.media||d;ids.push(m.id);return m.id;};
+ const one=await up(path.join(tmp,'tools-one.mp4')),two=await up(path.join(tmp,'tools-two.mp4')),speech=SPEECH?await up(SPEECH):'';
+ const before=new Set((await(await fetch(BASE+'/api/video/media')).json()).media.map(m=>m.id));
+ const browser=await chromium.launch({headless:true,channel:'chrome',args:['--enable-unsafe-swiftshader','--ignore-gpu-blocklist']}),errors=[];
+ try{const page=await browser.newPage({viewport:{width:1600,height:1000}});page.on('pageerror',e=>errors.push(e.message));await page.goto(BASE+'/video.html');await page.evaluate(()=>localStorage.removeItem('doom-video-project'));await page.reload();await page.waitForFunction(()=>window.StudioVideoPanels&&window.DoomVideo.kit.media.size);
+  const P=()=>page.evaluate(()=>JSON.parse(JSON.stringify(DoomVideo.project))),tab=t=>page.locator(`[data-tab=${t}]`).click(),shot=async n=>{if(SHOTS){fs.mkdirSync(SHOTS,{recursive:true});await page.screenshot({path:path.join(SHOTS,n+'.png')});}},at=t=>page.evaluate(t=>DoomVideo.setTime(t),t),pick=id=>page.evaluate(id=>DoomVideo.kit.select(id),id),idle=()=>page.waitForFunction(()=>document.getElementById('busyBar').hidden,null,{timeout:180000}),said=()=>page.locator('#toast').innerText();
+  const clips=async k=>(await P()).clips.filter(c=>c.kind===k).sort((a,b)=>a.start-b.start);
+  await page.evaluate(([a,b])=>{DoomVideo.addMedia(a);DoomVideo.addMedia(b);},[one,two]);let v=await clips('video');assert.equal(v.length,2);
+  // effects from the panel
+  await tab('fx');await pick(v[1].id);await page.locator('#fxFind').fill('cube turn left');await page.locator('#fxGrid [data-fx]:not([data-fx=""])').first().click();v=await clips('video');assert(v[1].trans?.id,'a transition was set');await at(v[1].start+v[1].trans.d/2);await page.waitForTimeout(500);await shot('tools-transition');
+  await page.locator('[data-kind=look]').click();await page.locator('#fxGrid [data-fx="teal-and-orange"]').click();await page.locator('[data-kind=camera]').click();await page.locator('#fxGrid .vfx:not(.none)').first().click();v=await clips('video');assert(v[1].look&&v[1].camera);
+  await tab('text');await at(1);await page.locator('.vpreset').first().click();let text=(await clips('text'))[0];await tab('fx');await page.locator('[data-kind=tin]').click();await page.locator('#fxFind').fill('pop word');await page.locator('#fxGrid .vfx:not(.none)').first().click();await page.locator('[data-kind=exit]').click();await page.locator('#fxGrid .vfx:not(.none)').first().click();text=(await clips('text'))[0];assert(text.tin&&text.exit);
+  // keyframes: the value moves between two moments
+  await page.evaluate(id=>{const K=DoomVideo.kit;K.select(id);K.setTime(1.2);},text.id);await page.locator('#inspector [data-act="key:y"]').first().click();await at(2.2);await page.evaluate(()=>{const i=document.querySelector('#inspector [data-k="y"]');i.value=.2;i.dispatchEvent(new Event('input',{bubbles:true}));i.dispatchEvent(new Event('change',{bubbles:true}));});text=(await clips('text'))[0];assert.equal(text.keys?.y?.length,2,'two keyframes');
+  const mid=await page.evaluate(id=>DoomVideo.kit.live(DoomVideo.kit.byId(id),.7).y,text.id);assert(mid<text.keys.y[0].v&&mid>.2,'halfway between the keyframes, got '+mid);await shot('tools-keyframes');
+  // cutting
+  await tab('cut');await pick(v[0].id);await at(3);await page.locator('#cutPanel [data-op=split]').first().click();assert.equal((await clips('video')).length,3);await page.keyboard.press('Control+z');assert.equal((await clips('video')).length,2);
+  await pick(v[0].id);await at(1);await page.keyboard.press('q');v=await clips('video');assert.equal(v[0].duration,5);assert.equal(v[0].start,0,'the gap was closed');
+  await page.locator('#cutPanel [data-op=speed-ramp], #cutPanel [data-op=speed]').first().click();await shot('tools-cut');
+  await pick(v[0].id);await page.evaluate(()=>StudioVideoPanels.cut('speed',{value:2}));v=await clips('video');assert.equal(v[0].speed,2);assert.equal(+v[0].duration.toFixed(2),2.5);assert.equal(+v[1].start.toFixed(2),2.5,'later clips moved up');
+  await page.keyboard.press('m');assert.equal((await P()).markers.length,1);
+  await page.evaluate(()=>{DoomVideo.setTime(1);});await page.keyboard.press('i');await page.evaluate(()=>{DoomVideo.setTime(2);});await page.keyboard.press('o');assert.deepEqual((await P()).range,{in:1,out:2});
+  // music written by the Studio, as long as the video
+  await tab('sound');await page.locator('#musicMood').selectOption('upbeat');await page.locator('#musicMake button.accent').click();await page.waitForFunction(()=>DoomVideo.project.clips.some(c=>c.track==='a1'),null,{timeout:60000});await idle();const music=(await clips('audio'))[0],total=await page.evaluate(()=>DoomVideo.kit.total());assert(Math.abs(music.duration-total)<.15,`music ${music.duration} for ${total}`);
+  // adjustment layer
+  await tab('fx');await page.locator('[data-kind=look]').click();await at(0);await page.locator('#fxLayer').click();assert.equal((await clips('adjust')).length,1);await page.evaluate(()=>{const K=DoomVideo.kit;K.mutate(()=>{K.project.clips.find(c=>c.kind==='adjust').duration=1.5;});});
+  // edit by words
+  if(speech){await page.evaluate(id=>{const K=DoomVideo.kit;K.addMedia(K.media.get(id),{track:'a2',start:0});},speech);const voice=(await clips('audio')).find(c=>c.track==='a2');
+   await tab('words');await page.locator('#wordListen').click();await page.locator('#wordList [data-w]').first().waitFor({timeout:180000});await idle();const all=await page.locator('#wordList [data-w]').allInnerTexts();assert(all.length>5);await shot('tools-words');
+   const length=x=>x.filter(c=>c.track==='a2').reduce((s,c)=>s+c.duration,0),was=length(await clips('audio'));await page.locator('#wordList [data-w]').nth(1).click();await page.locator('#wordCut').click();await idle();await page.waitForTimeout(300);const now=length(await clips('audio'));assert(now<was,'the words were cut out of the voice');await page.keyboard.press('Control+z');
+   await tab('cut');await pick(voice.id);await page.locator('#cutPanel [data-op=captions]').first().click();if(await page.locator('form[data-op=captions]').count())await page.locator('form[data-op=captions] button.accent').click();await idle();await page.waitForFunction(()=>DoomVideo.project.clips.some(c=>c.caption),null,{timeout:180000});const caps=(await P()).clips.filter(c=>c.caption);assert(caps.length>1&&caps.every(c=>c.words?.length));await at(caps[0].start+.3);await shot('tools-captions');}
+  // the film is the preview
+  const p=await P(),times=[.4,1.6,2.5+Math.round((p.clips.find(c=>c.trans)?.trans.d||.6)*15)/30,4.5];
+  if(SHOTS)fs.writeFileSync(path.join(SHOTS,'tools-project.json'),JSON.stringify(p));
+  const stills=await page.evaluate(async ts=>{const l=[];for(const t of ts){const c=await DoomVideo.still(DoomVideo.project,t);l.push(typeof c==='string'?c:c.toDataURL('image/png'));}return l;},times);
+  const file=await page.evaluate(async()=>(await DoomVideo.renderProject(DoomVideo.project,()=>{})));const name=file.file||file;const r=await fetch(`${BASE}/api/video/download/${encodeURIComponent(name)}`);assert.equal(r.status,200);const mp4=path.join(tmp,'film.mp4');fs.writeFileSync(mp4,Buffer.from(await r.arrayBuffer()));if(SHOTS)fs.copyFileSync(mp4,path.join(SHOTS,'tools-film.mp4'));
+  const len=+execFileSync('ffprobe',['-v','error','-show_entries','format=duration','-of','csv=p=0',mp4]),want=await page.evaluate(()=>DoomVideo.kit.total());assert(Math.abs(len-want)<.15,`film ${len}s, timeline ${want}s`);
+  for(const [i,t] of times.entries()){const a=path.join(tmp,`p${i}.jpg`),b=path.join(tmp,`f${i}.png`);fs.writeFileSync(a,Buffer.from(stills[i].split(',')[1],'base64'));ff('-ss',String(Math.max(0,Math.floor(t*30+1e-6)/30-.004)),'-i',mp4,'-frames:v','1','-vf','scale=540:-1',b);const out=require('child_process').spawnSync('ffmpeg',['-i',a,'-i',b,'-lavfi','[0]scale=540:960,format=rgb24[x];[1]scale=540:960,format=rgb24[y];[x][y]psnr','-f','null','-']).stderr.toString(),s=+(/average:([\d.]+)/.exec(out)||[])[1];if(SHOTS){fs.copyFileSync(a,path.join(SHOTS,`cmp-${i}-preview.jpg`));fs.copyFileSync(b,path.join(SHOTS,`cmp-${i}-film.png`));}console.log(`at ${t.toFixed(2)}s the film matches the preview: ${s.toFixed(1)} dB`);assert(s>24,`frame at ${t}s differs (${s})`);}
+
+  assert.deepEqual(errors,[]);console.log('PASS: effects, keyframes, cutting, music, layers'+(speech?', words, captions':'')+', export');
+ }finally{await browser.close();const now=(await(await fetch(BASE+'/api/video/media')).json()).media.map(m=>m.id);for(const id of [...ids,...now.filter(x=>!before.has(x))])await fetch(`${BASE}/api/video/delete`,{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({id})}).catch(()=>{});fs.rmSync(tmp,{recursive:true,force:true});}
+})().catch(e=>{console.error('FAIL:',e.message);process.exit(1);});

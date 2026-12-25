@@ -1,0 +1,29 @@
+(function(root){'use strict';
+root.initStudioLibrary=function(apply){const $=id=>document.getElementById(id),T=root.StudioTemplates,C=root.StudioCore;let shown=12,current=null;let favorites=[];try{favorites=JSON.parse(localStorage.getItem('doom-studio-favorites')||'[]');if(!Array.isArray(favorites))favorites=[];}catch(e){}let favoriteOnly=false;
+// Sections: a row of group chips, and a picker for the sections inside the chosen group.
+let group='';const groups=T.groups||[...new Set(T.items.map(t=>t.group||'Basics'))];
+const chips=document.createElement('div');chips.className='template-groups';chips.setAttribute('role','group');chips.setAttribute('aria-label','Template groups');
+{const sel=$('templateCategory'),box=sel&&sel.closest?sel.closest('.template-filters'):null;if(box&&box.before)box.before(chips);}
+function fillSections(){const sel=$('templateCategory');sel.replaceChildren();const all=document.createElement('option');all.value='';all.textContent=group?'All of '+group:'All sections';sel.append(all);
+ for(const g of group?[group]:groups){const og=document.createElement('optgroup');og.label=g;for(const sec of [...new Set(T.items.filter(t=>(t.group||'Basics')===g).map(t=>t.section||t.category))]){const o=document.createElement('option');o.value=sec;o.textContent=sec+' ('+T.items.filter(t=>(t.section||t.category)===sec&&(t.group||'Basics')===g).length+')';og.append(o);}sel.append(og);}sel.value='';}
+function drawChips(){chips.replaceChildren();for(const g of ['',...groups]){const b=document.createElement('button');b.type='button';b.className='template-group';b.textContent=(g||'All')+' '+(g?T.items.filter(t=>(t.group||'Basics')===g).length:T.items.length);b.setAttribute('aria-pressed',String(g===group));b.onclick=()=>{group=g;drawChips();fillSections();shown=12;render();};chips.append(b);}}
+drawChips();fillSections();$('templateRibbons').value='all';
+function filtered(){return T.search($('templateSearch').value,$('templateCategory').value||group,$('templateRibbons').value).filter(t=>!favoriteOnly||favorites.includes(t.id));}
+// Thumbnails are drawn inline so they use the Studio's own fonts; ids are made unique per card.
+let thumbs=0;function inlineSvg(svg){const p='t'+(++thumbs)+'-';return svg.replace(/id="([^"]+)"/g,'id="'+p+'$1"').replace(/url\(#([^)]+)\)/g,'url(#'+p+'$1)').replace(/href="#([^"]+)"/g,'href="#'+p+'$1"').replace('<svg ','<svg aria-hidden="true" ');}
+function render(){const result=filtered();$('templateResults').textContent=result.length+' templates';const grid=$('templateGallery');grid.replaceChildren();result.slice(0,shown).forEach(t=>{const card=document.createElement('button');card.className='template-card';card.setAttribute('aria-label','Preview '+t.name);const im=document.createElement('div');im.className='template-thumb';im.innerHTML=inlineSvg(C.svg(T.create(t.id)));const name=document.createElement('b');name.textContent=(favorites.includes(t.id)?'★ ':'')+(t.familyLabel&&t.styleLabel?t.familyLabel:t.name);const meta=document.createElement('small');meta.textContent=t.styleLabel?(t.section+' · '+t.styleLabel):(t.category+' · '+(t.ribbons?'Ribbons':'No ribbons'));card.append(im,name,meta);card.onclick=()=>preview(t);grid.append(card);});$('moreTemplates').classList.toggle('hidden',shown>=result.length);$('templateEmpty').classList.toggle('hidden',result.length!==0);}
+function favoriteLabel(){$('favoriteTemplate').textContent=favorites.includes(current?.id)?'★ Saved':'☆ Save favorite';}
+function preview(t){current=t;$('templatePreviewTitle').textContent=t.name;$('templatePreviewDescription').textContent=(t.group&&t.group!=='Basics'?t.group+' · '+t.section+'. ':'')+t.description;const svg=C.svg(T.create(t.id,root.STUDIO_ASSETS||{})),img=$('templatePreviewImage'),url=x=>'data:image/svg+xml;charset=utf-8,'+encodeURIComponent(x);img.src=url(svg);if(root.StudioFonts&&root.StudioFonts.embed)root.StudioFonts.embed(svg).then(x=>{if(current===t)img.src=url(x);}).catch(()=>{});favoriteLabel();if($('templateDialog').showModal)$('templateDialog').showModal();else $('templateDialog').setAttribute('open','');}
+function close(){if($('templateDialog').close)$('templateDialog').close();else $('templateDialog').removeAttribute('open');}
+$('templateSearch').oninput=()=>{shown=12;render();};$('templateCategory').onchange=$('templateRibbons').onchange=()=>{shown=12;render();};$('moreTemplates').onclick=()=>{shown+=12;render();};$('favoriteFilter').onclick=()=>{favoriteOnly=!favoriteOnly;$('favoriteFilter').setAttribute('aria-pressed',String(favoriteOnly));shown=12;render();};$('closeTemplate').onclick=close;
+$('favoriteTemplate').onclick=()=>{if(!current)return;favorites=favorites.includes(current.id)?favorites.filter(x=>x!==current.id):[...favorites,current.id];try{localStorage.setItem('doom-studio-favorites',JSON.stringify(favorites));}catch(e){}favoriteLabel();render();};
+$('useTemplate').onclick=()=>{if(!current)return;apply(T.create(current.id,root.STUDIO_ASSETS||{},{fresh:true}));close();document.querySelector('[data-tab="layers"]')?.click();};
+const themeButton=$('themeToggle');let mode='dark';try{
+ if(localStorage.getItem('doom-studio-ui-skin')!=='oled-orange-v1'){
+  localStorage.setItem('doom-studio-theme','dark');localStorage.setItem('doom-studio-ui-skin','oled-orange-v1');
+ }
+ const savedMode=localStorage.getItem('doom-studio-theme');if(['dark','light'].includes(savedMode))mode=savedMode;
+}catch(e){}
+function setTheme(value){mode=value;document.documentElement.dataset.theme=mode;themeButton.textContent=mode==='dark'?'Light mode':'Dark mode';themeButton.setAttribute('aria-pressed',String(mode==='dark'));themeButton.title=mode==='dark'?'Switch to light interface':'Switch to OLED black interface';try{localStorage.setItem('doom-studio-theme',mode);}catch(e){}}
+themeButton.onclick=()=>setTheme(mode==='dark'?'light':'dark');setTheme(mode);render();
+};})(typeof window!=='undefined'?window:globalThis);

@@ -1,0 +1,220 @@
+<!doctype html>
+<html lang="en" data-theme="dark">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="robots" content="noindex">
+<title>Doom Studios · Video Studio</title>
+<meta name="description" content="Doom Studios video editor: timeline, text overlays, 3D components, music and MP4 export.">
+<link rel="icon" type="image/png" href="doom-mark-icon.png?v=2">
+<script>try{const m=localStorage.getItem('doom-studio-theme');if(m==='light'||m==='dark')document.documentElement.dataset.theme=m;}catch(_){}</script>
+<script>try{if(!localStorage.getItem('doom_auth_token')){document.documentElement.style.display='none';const q=new URLSearchParams(location.search);q.set('next','video');location.replace('index.html?'+q);}}catch(_){}</script>
+<link rel="stylesheet" href="video-editor.css?v=20261224-page">
+<script type="importmap">{"imports":{"three":"./lib3d/vendor/three/build/three.module.js","three/addons/":"./lib3d/vendor/three/examples/jsm/"}}</script>
+<style>.vscenes-title{margin:10px 0 6px;font-size:13px}.vscenes{display:grid;grid-template-columns:1fr 1fr;gap:6px;margin-bottom:10px}.vscenes button{min-height:40px;font-size:12px}</style>
+</head>
+<body>
+<header class="topbar">
+  <a class="brand" href="index.html" title="Doom Studios"><img class="studio-logo" src="doom-mark.webp?v=2" alt="" data-doom-mark><span><i>Doom <b>Studios</b></i></span></a>
+  <nav class="mode-switch" aria-label="Studio mode"><a href="index.html" id="posterLink">Poster</a><a href="video.html" aria-current="page">Video</a></nav>
+  <div class="document-title"><input id="projectName" aria-label="Video name" value="Untitled reel"><span id="saveState">Saved locally</span></div>
+  <div class="top-actions">
+    
+    <button id="undoBtn" title="Undo (Ctrl+Z)" aria-label="Undo"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="m9 5-5 5 5 5M4 10h10a6 6 0 0 1 0 12"/></svg></button>
+    <button id="redoBtn" title="Redo (Ctrl+Shift+Z)" aria-label="Redo"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="m15 5 5 5-5 5m5-5H10a6 6 0 0 0 0 12"/></svg></button>
+    
+    
+    
+    <details class="menu" id="fileMenu"><summary>File</summary><div class="menu-panel"><button id="newBtn" title="Start a new video"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 3h9l4 4v14H6zM14 3v5h5M12 11v6M9 14h6"/></svg><span>New video</span></button><button id="openBtn" title="Open a saved .video.json project"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 8V5h6l2 3h10v12H3zM3 11h18"/></svg><span>Open project file</span></button><button id="saveBtn" title="Download this project as .video.json"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 3h12l4 4v14H3V3zM7 3v6h10V3M7 21v-8h10v8"/></svg><span>Save project file</span></button><hr><button id="themeToggle" type="button">Light mode</button><button id="signOutBtn" type="button">Sign out</button></div></details>
+    <button id="exportBtn" class="primary" title="Render an MP4"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3v12m-4-8 4-4 4 4M4 14v7h16v-7"/></svg><span>Export MP4</span></button>
+  </div>
+  <input id="openFile" type="file" accept=".json,application/json" hidden>
+</header>
+
+<main class="vmain">
+  <aside class="vlib" aria-label="Library">
+    <div class="vtabs" role="tablist">
+      <button role="tab" data-tab="media" aria-selected="true"><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="5" width="18" height="14" rx="2"/><path d="m10 9 5 3-5 3z"/></svg>Media</button>
+      <button role="tab" data-tab="tpl" aria-selected="false"><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="3" width="8" height="8" rx="1.5"/><rect x="13" y="3" width="8" height="8" rx="1.5"/><rect x="3" y="13" width="8" height="8" rx="1.5"/><rect x="13" y="13" width="8" height="8" rx="1.5"/></svg>Templates</button>
+      <button role="tab" data-tab="cut" aria-selected="false"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 3a3 3 0 1 1 0 6 3 3 0 0 1 0-6zM6 15a3 3 0 1 1 0 6 3 3 0 0 1 0-6zM20 4 8 16M14.5 14.5 20 20M8 8l4 4"/></svg>Cut</button>
+      <button role="tab" data-tab="fx" aria-selected="false"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3l1.8 5.2L19 10l-5.2 1.8L12 17l-1.8-5.2L5 10l5.2-1.8zM19 16l.8 2.2L22 19l-2.2.8L19 22l-.8-2.2L16 19l2.2-.8z"/></svg>Effects</button>
+      <button role="tab" data-tab="text" aria-selected="false"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 6V4h14v2M12 4v16M9 20h6"/></svg>Text</button>
+      <button role="tab" data-tab="voice" aria-selected="false"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3a3 3 0 0 1 3 3v6a3 3 0 0 1-6 0V6a3 3 0 0 1 3-3zM5 11a7 7 0 0 0 14 0M12 18v3"/></svg>Voice</button>
+      <button role="tab" data-tab="sound" aria-selected="false"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M9 18V5l11-2v13M9 18a3 3 0 1 1-3-3c2 0 3 1 3 3zM20 16a3 3 0 1 1-3-3c2 0 3 1 3 3z"/></svg>Music</button>
+      <button role="tab" data-tab="words" aria-selected="false"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 6h16M4 11h10M4 16h16M4 21h7"/></svg>Words</button>
+      <button role="tab" data-tab="three" aria-selected="false"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="m12 3 8 4.5v9L12 21l-8-4.5v-9zM12 12l8-4.5M12 12v9M12 12 4 7.5"/></svg>3D</button>
+      <button role="tab" data-tab="atmo" aria-selected="false"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 4h18v16H3zM3 15c5-1 6-8 11-8 3 0 4 2 7 2M8 20c2-5 6-7 13-7"/></svg>Light</button>
+      <button role="tab" data-tab="exports" aria-selected="false"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3v12m-4-4 4 4 4-4M4 17v4h16v-4"/></svg>Exports</button>
+    </div>
+    <section data-panel="media" class="vpanel">
+      <h2>Media</h2>
+      <p class="vhint">Upload clips, music, images and 3D models (.glb), then click ＋ or drag them onto the timeline.</p>
+      <label class="vdrop" id="dropZone">
+        <input id="uploadInput" type="file" multiple accept="video/*,audio/*,image/png,image/jpeg,image/webp,.glb">
+        <strong>Upload media</strong><span>Video, audio, images or GLB · drop files here</span>
+      </label>
+      <div id="uploadStatus" class="vstatus" hidden></div>
+      <div class="vfilter"><button data-filter="all" class="on">All</button><button data-filter="video">Video</button><button data-filter="image">Images</button><button data-filter="audio">Audio</button><button data-filter="model">3D</button></div>
+      <div id="mediaGrid" class="vgrid"></div>
+    </section>
+    <section data-panel="cut" id="cutPanel" class="vpanel" hidden>
+      <h2>Cut and repair</h2>
+      <p id="cutTarget" class="vhint"></p>
+      <div id="cutTools"></div>
+    </section>
+    <section data-panel="fx" class="vpanel" hidden>
+      <h2>Effects</h2>
+      <div id="fxKinds" class="vfilter"></div>
+      <p id="fxHelp" class="vhint"></p>
+      <div class="vpair"><input id="fxFind" type="search" placeholder="Search" aria-label="Search effects"><select id="fxGroup" aria-label="Kind of effect"></select></div>
+      <label class="vcheck" id="fxAll"><input id="fxEvery" type="checkbox"> Use on every cut</label>
+      <button id="fxLayer" class="vwide" hidden>Add an adjustment layer</button>
+      <div id="fxGrid" class="vfxgrid"></div>
+    </section>
+    <section data-panel="voice" id="voicePanel" class="vpanel" hidden>
+      <h2>Voice</h2>
+      <button id="voiceEdit" class="vwide" hidden>Change the selected line</button>
+      <textarea id="voiceText" maxlength="3000" placeholder="Write what the voice should say. Hindi, Hinglish and numbers are fine." aria-label="What the voice should say"></textarea>
+      <div class="vbtns vmarks"><button data-marked="stress" title="Stress the chosen word">Stress</button><button data-marked="pause" title="Half a second of silence">Pause</button><button data-marked="feel" title="The feelings below begin here in the text">Feeling from here</button></div>
+      <h3>Feeling</h3>
+      <div id="voiceFeel" class="vfilter" role="group" aria-label="Feelings"></div>
+      <div id="voiceMix" class="vmix"></div>
+      <label class="vcheck"><input id="voiceCaptions" type="checkbox"> Write captions too</label>
+      <p id="voiceRead" class="vhint" hidden></p>
+      <div class="vpair vgo"><button id="voiceTry">Listen</button><button id="voiceSay" class="accent">Add to the timeline</button></div>
+      <details class="vfold"><summary>Fine controls</summary><div id="voiceFine" class="vmix"></div></details>
+      <details class="vfold" id="voiceBlendBox"><summary>Mix with another voice</summary><p class="vhint">Studio voices can be mixed into a new one, or borrow only the way another voice speaks.</p>
+        <div class="vmix"><label>Mix in<select id="blendVoice"></select></label><label>Amount<input id="blendAmount" type="range" min="0" max="1" step="0.05" value="0.3"><output>30%</output></label><label>Speaks like<select id="mannerVoice"></select></label></div></details>
+      <details class="vfold"><summary>Say words your way</summary><textarea id="voiceOwn" maxlength="4000" placeholder="One per line&#10;Doom = डूम" aria-label="How to say certain words, one per line"></textarea></details>
+      <h3>Voices</h3>
+      <div class="vpair"><input id="voiceFind" type="search" placeholder="Search voices" aria-label="Search voices"><select id="voiceLang" aria-label="Language"><option value="">All languages</option></select></div>
+      <div class="vpair"><select id="voiceTone" aria-label="Kind of voice"><option value="">All voices</option><option value="female">Female</option><option value="male">Male</option><option value="loved">Kept</option></select><span id="voiceCount" class="vsmall"></span></div>
+      <div id="voiceList" class="vlist"></div>
+      <details id="voicePacksBox" class="vfold"><summary>Voice packs</summary><div id="voicePacks"></div></details>
+    </section>
+    <section data-panel="sound" class="vpanel" hidden>
+      <h2>Music</h2>
+      <form id="musicSearch" class="vpair"><input id="musicWords" type="search" maxlength="100" placeholder="calm piano, festive indian" aria-label="Describe the music"><button class="accent">Search</button></form>
+      <label class="vcheck"><input id="soundFx" type="checkbox"> Sound effects instead</label>
+      <label class="vcheck"><input id="musicFit" type="checkbox" checked> Cut it to the length of the video</label>
+      <div id="musicFound" class="vlist"></div>
+      <h3>Write new music</h3>
+      <p class="vhint">Made by the Studio, so it is free to use anywhere.</p>
+      <form id="musicMake"><div class="vpair"><select id="musicMood" aria-label="Mood"><option value="calm">Calm</option><option value="hopeful">Hopeful</option><option value="upbeat">Upbeat</option><option value="corporate">Corporate</option><option value="lofi">Lofi</option><option value="cinematic">Cinematic</option><option value="tense">Tense</option><option value="night drive">Night drive</option><option value="techno">Techno</option><option value="festive">Festive</option><option value="playful">Playful</option><option value="ambient">Ambient</option></select><input id="musicSeconds" type="number" min="4" max="180" step="1" placeholder="Seconds" aria-label="Length in seconds"></div><input id="musicSeed" type="hidden" value="1"><div class="vbtns"><button class="accent">Make it</button><button type="button" id="musicAgain">Another version</button></div></form>
+    </section>
+    <section data-panel="words" class="vpanel" hidden>
+      <h2>Edit by words</h2>
+      <div class="vpair"><select id="wordLang" aria-label="Language"><option value="">Find the language</option><option value="en">English</option><option value="hi">Hindi</option><option value="bn">Bengali</option><option value="ta">Tamil</option><option value="te">Telugu</option><option value="mr">Marathi</option><option value="gu">Gujarati</option></select><button id="wordListen" class="accent">Listen</button></div>
+      <div class="vbtns"><button id="wordCut" disabled>Cut these words</button><button id="wordClean">Remove um and repeats</button></div>
+      <div id="wordList" class="vwords" tabindex="0" aria-label="Spoken words"></div>
+    </section>
+    <section data-panel="text" class="vpanel" hidden>
+      <h2>Text</h2>
+      <input id="textFind" class="vsearch" type="search" placeholder="Search designs" aria-label="Search text designs">
+      <div class="vpair"><select id="textKind" aria-label="Kind of text"></select><select id="textColour" aria-label="Colour of the design"></select></div>
+      <label class="vcheck" id="textSwapRow" hidden><input id="textSwap" type="checkbox"> Change the selected text instead</label>
+      <h3 class="vscenes-title">Type scenes</h3><div id="typeScenes" class="vscenes"></div>
+      <p id="textCount" class="vhint" aria-live="polite"></p>
+      <div id="textPresets" class="vfxgrid"></div>
+    </section>
+    <section data-panel="three" class="vpanel" hidden>
+      <h2>3D</h2>
+      <p class="vhint">Click an object to add it at the playhead, then choose how it enters and moves.</p>
+      <div id="threeGrid" class="v3dgrid"></div>
+      <h2>Code compositions</h2>
+      <p class="vhint">Your own HTML and CSS, three.js, GSAP or canvas code, drawn frame by frame on the Studio clock in a sandbox. Edit the code and its parameters in the inspector.</p>
+      <div class="vbtns" id="compExamples"><button data-comp="walker">Walking figure (three.js)</button><button data-comp="kinetic-type">Kinetic type (GSAP)</button><button data-comp="blank">Empty canvas</button><button data-comp="page">HTML page (GSAP)</button></div>
+      <div class="vbtns"><button id="hfOpen">Open a HyperFrames folder</button><input id="hfFolder" type="file" webkitdirectory hidden></div>
+    </section>
+    <section data-panel="tpl" class="vpanel" hidden>
+      <h2>Video templates</h2>
+      <p class="vhint">A finished reel to start from: moving background, titles and transitions. Pick one, then change the words on the canvas.</p>
+      <div class="vtplbar"><select id="tplKind" aria-label="Kind of template"></select><select id="tplShape" aria-label="Shape"><option value="reel">Reel 9:16</option><option value="portrait">Portrait 4:5</option><option value="square">Square 1:1</option><option value="landscape">Wide 16:9</option></select></div>
+      <div id="tplGrid" class="v3dgrid"></div>
+    </section>
+    <section data-panel="atmo" class="vpanel" hidden>
+      <h2>Artistic backgrounds</h2>
+      <p class="vhint">Grainy, slowly moving light. Click one to add it to the video track. Its loop has no seam.</p>
+      <div id="atmoGrid" class="v3dgrid"></div>
+    </section>
+    <section data-panel="exports" class="vpanel" hidden>
+      <h2>Exports</h2>
+      <div id="exportList" class="vexports"></div>
+    </section>
+  </aside>
+
+  <section class="vstage" aria-label="Preview">
+    <div class="stage-toolbar"><span class="tag">Preview</span><span id="stageDim" class="stage-dim"></span><span class="vspacer"></span><label class="vsmall">Quality <select id="previewQuality"><option value="0.5">Half</option><option value="1">Full</option><option value="0.33">Third</option></select></label></div>
+    <div id="stageWrap" class="vstagewrap"><canvas id="preview" aria-label="Video preview"></canvas></div>
+    <div class="vtransport">
+      <button id="toStart" title="Go to start (Home)" aria-label="Go to start"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 5v14M18 5 9 12l9 7z"/></svg></button>
+      <button id="playBtn" class="vplay" title="Play / pause (Space)" aria-label="Play"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="m7 4 13 8-13 8z"/></svg></button>
+      <button id="toEnd" title="Go to end (End)" aria-label="Go to end"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M18 5v14M6 5l9 7-9 7z"/></svg></button>
+      <span id="timecode" class="vtc">00:00.00 / 00:00.00</span>
+      <span class="vspacer"></span>
+      <button id="fullBtn" class="vfull" title="Full screen (F)" aria-label="Full screen" aria-pressed="false"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 9V4h5M20 9V4h-5M4 15v5h5M20 15v5h-5"/></svg></button>
+    </div>
+  </section>
+
+  <aside class="vinspect" aria-label="Inspector"><div class="inspector-heading"><span id="selectionType">Nothing selected</span></div><div id="inspector"></div></aside>
+</main>
+
+<section class="vtimeline" aria-label="Timeline">
+  <div class="vtltools">
+    <button id="splitBtn" title="Split at playhead (S)"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="6" cy="6" r="3"/><circle cx="6" cy="18" r="3"/><path d="M20 4 8.1 15.9M14.5 14.5 20 20M8.1 8.1 12 12"/></svg>Split</button>
+    <button id="dupBtn" title="Duplicate (Ctrl+D)"><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="8" y="8" width="13" height="13" rx="2"/><path d="M16 8V3H3v13h5"/></svg>Duplicate</button>
+    <button id="delBtn" title="Delete (Del)"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 7h16M10 11v6M14 11v6M6 7l1 14h10l1-14M9 7V4h6v3"/></svg>Delete</button>
+    <button id="gapBtn" title="Close gaps on the video track"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 4v16M20 4v16M8 12h8m-3-3 3 3-3 3"/></svg>Close gaps</button>
+    <label class="vcheck"><input id="snapToggle" type="checkbox" checked> Snap</label>
+    <span class="vspacer"></span>
+    <label class="vsmall">Zoom <input id="zoomRange" type="range" min="8" max="240" value="60"></label>
+  </div>
+  <div class="vtlbody">
+    <div id="trackHeads" class="vheads"></div>
+    <div id="tlScroll" class="vscroll">
+      <div id="tlInner" class="vinner">
+        <div id="ruler" class="vruler"></div>
+        <div id="tracks" class="vtracks"></div>
+        <div id="playhead" class="vplayhead"><span></span></div>
+      </div>
+    </div>
+  </div>
+</section>
+
+<div id="exportDialog" class="vmodal" hidden>
+  <div class="vmodalcard" role="dialog" aria-modal="true" aria-labelledby="exportTitle">
+    <h2 id="exportTitle">Export MP4</h2>
+    <div id="exportBody"></div>
+    <div class="vmodalactions"><button id="exportClose">Close</button><button id="exportGo" class="primary">Render</button></div>
+  </div>
+</div>
+<div id="busyBar" class="vbusybar" role="status" hidden><i></i><span></span></div>
+<div id="toast" class="vtoast" role="status" aria-live="polite"></div>
+
+<script src="account-store.js?v=5"></script>
+<script src="brand-card.js?v=1"></script>
+<script src="video-transitions.js?v=1"></script>
+<script src="video-pro.js?v=20261218"></script>
+<script src="video-fx.js?v=20261218"></script>
+<script src="video-text.js?v=20261220-scenes"></script>
+<script src="video-text-designs.js?v=20261214-fonts"></script>
+<script src="video-cuts.js?v=20261224-page"></script>
+<script src="libs/composition/clock.js?v=2"></script>
+<script src="libs/composition/manifest.js?v=4"></script>
+<script src="libs/composition/speech.js?v=1"></script>
+<script src="libs/composition/tree.js?v=2"></script>
+<script src="libs/composition/host.js?v=4"></script>
+<script src="libs/composition/from-hyperframes.js?v=1"></script>
+<script src="composition-commands.js?v=1"></script>
+<script src="compositions/examples.js?v=2"></script>
+<script src="video-project.js?v=20261224-page"></script>
+<script src="video-editor.js?v=20261224-page"></script>
+<script src="video-panels.js?v=20261220-scenes"></script>
+<script type="module">
+import * as Studio3D from './lib3d/studio3d.js';
+window.Doom3D = Studio3D;
+window.dispatchEvent(new Event('doom3d-ready'));
+</script>
+<script src="studio-layout.js?v=20261214"></script><script src="doom-mark.js?v=2"></script>
+</body>
+</html>
