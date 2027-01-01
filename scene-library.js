@@ -2,7 +2,7 @@
  * The scenes come from the HyperFrames registry (Apache-2.0, see scenes/NOTICE); Doom's own engine plays them. */
 (root => {
   'use strict';
-  const MIME = { ttf: 'font/ttf', otf: 'font/otf', woff: 'font/woff', woff2: 'font/woff2', svg: 'image/svg+xml' }, TEXT = /\.(html|js|mjs|css)$/i;
+  const MIME = { ttf: 'font/ttf', otf: 'font/otf', woff: 'font/woff', woff2: 'font/woff2', svg: 'image/svg+xml', glb: 'model/gltf-binary', gltf: 'model/gltf+json', bin: 'application/octet-stream', hdr: 'image/vnd.radiance', json: 'application/json' }, TEXT = /\.(html|js|mjs|css)$/i;
   let list = null;
   const base = 'scenes/library/', path = (item, f) => base + item.name + '/' + f.split('/').map(encodeURIComponent).join('/');
   async function get(item, f) { const r = await fetch(path(item, f)); if (!r.ok) throw Error(`The scene "${item.title}" is missing ${f}.`); return r; }

@@ -9,7 +9,8 @@
   'use strict';
   const MEDIA = /\.(png|jpe?g|webp|mp4|webm|mov|m4v|mkv)$/i, FOOTAGE = /\.(mp4|webm|mov|m4v|mkv)$/i, SOUND = /\.(mp3|wav|m4a|aac|ogg|flac|opus)$/i, DATA = /\.(ttf|otf|woff2?|svg|gif|avif|json|lottie|glb|wasm|bin|hdr|csv|txt)$/i;
   // Fonts HyperFrames knows by name, as the Studio has them.
-  const FONTS = { Inter: [['Inter[opsz,wght].ttf', '100 900']], Montserrat: [['Montserrat[wght].ttf', '100 900']], 'Playfair Display': [['PlayfairDisplay[wght].ttf', '400 900']], 'Archivo Black': [['ArchivoBlack-Regular.ttf']], Anton: [['Anton-Regular.ttf']], Gelasio: [['Gelasio[wght].ttf', '400 700']], Caveat: [['Caveat-Bold.ttf', '400 700']],
+  const FONTS = { Cinzel: [['Cinzel[wght].ttf', '400 900']], 'Dancing Script': [['DancingScript-Bold.ttf', '400 700']], Inconsolata: [['Inconsolata[wdth,wght].ttf', '200 900']],
+    Inter: [['Inter[opsz,wght].ttf', '100 900']], Montserrat: [['Montserrat[wght].ttf', '100 900']], 'Playfair Display': [['PlayfairDisplay[wght].ttf', '400 900']], 'Archivo Black': [['ArchivoBlack-Regular.ttf']], Anton: [['Anton-Regular.ttf']], Gelasio: [['Gelasio[wght].ttf', '400 700']], Caveat: [['Caveat-Bold.ttf', '400 700']],
     Poppins: [['Poppins-Regular.ttf', '400'], ['Poppins-Medium.ttf', '500'], ['Poppins-SemiBold.ttf', '600'], ['Poppins-Bold.ttf', '700 900']],
     "Outfit": [["Outfit-400.woff2", "100 500"], ["Outfit-700.woff2", "600 800"], ["Outfit-900.woff2", "900"]],
     "Nunito": [["Nunito-400.woff2", "100 500"], ["Nunito-700.woff2", "600 800"], ["Nunito-900.woff2", "900"]],
@@ -88,7 +89,8 @@
       load(at); return 'hf/' + at;
     };
     const imports = (from, js) => js.replace(/((?:^|[;\n}])\s*(?:import|export)\b[^;"'()]*?\bfrom\s*|\bimport\s*\(\s*|(?:^|[;\n}])\s*import\s*)(["'])([^"'\n]+)\2/g, (all, a, q, s) => a + q + specifier(from, s) + q);
-    const inCode = (from, js) => imports(from, js).replace(/(["'`])((?:\.?\/)?[\w@./-]+\.\w{2,5})\1/g, (all, q, p) => { const at = find(from, p); return at && (MEDIA.test(at) || DATA.test(at)) ? (assets.add(at), `DOOM.file(${JSON.stringify(name(at))})`) : all; });
+    const picks = (from, js) => js.replace(/(['"`])([^'"`\n]*\[(?:src|href)[\^$*]?=)(?!\1)(['"])((?:\.?\/)?[\w@./-]+\.\w{2,5})\3(\][^'"`\n]*)\1/g, (all, q, a, i, p, z) => { const at = find(from, p); return at && (MEDIA.test(at) || DATA.test(at)) ? (assets.add(at), `DOOM.link(${q}${a}${i}asset:${name(at)}${i}${z}${q})`) : all; }); // 'img[src="a.png"]' looks for the address the picture has here
+    const inCode = (from, js) => picks(from, imports(from, js)).replace(/(["'`])((?:\.?\/)?[\w@./-]+\.\w{2,5})\1/g, (all, q, p) => { const at = find(from, p); return at && (MEDIA.test(at) || DATA.test(at)) ? (assets.add(at), `DOOM.file(${JSON.stringify(name(at))})`) : all; });
     const inPage = (from, s) => s.replace(/(["'(])\s*((?:\.?\/)?[^"'()\s]+\.\w{2,5})\s*(?=["')])/g, (all, q, p) => { const at = find(from, p); return at && (MEDIA.test(at) || DATA.test(at)) ? (assets.add(at), `${q}asset:${name(at)}`) : all; });
     /** A style sheet with its own addresses made right, and the sheets it imports in it. */
     const sheet = (at, seen = []) => inPage(at, files[at].replace(/@import\s+(?:url\()?\s*["']?([^"')\s;]+)["']?\s*\)?[^;]*;/g, (all, p) => { const to = find(at, p); return to && typeof files[to] === 'string' && !seen.includes(to) ? sheet(to, [...seen, at]) : (notes.push(`${at}: the style sheet ${p} was left out.`), ''); }));
@@ -186,6 +188,6 @@
       speed: n(a['data-playback-rate'], 1), volume: Math.min(2, n(a['data-volume'], 1) * level), fadeIn: n(a['data-fade-in'], 0), fadeOut: n(a['data-fade-out'], 0) }));
     return { version: 1, name, endCard: false, canvas: { preset: r.width > r.height ? 'landscape' : 'reel', width: r.width, height: r.height, fps }, clips: [clip, ...audio], notes: r.notes };
   }
-  const api = { needs, convert };
+  const api = { needs, convert, FONTS };
   if (typeof module === 'object' && module.exports) module.exports = api; else root.DoomFromHyperframes = api;
 })(typeof globalThis !== 'undefined' ? globalThis : this);

@@ -143,7 +143,7 @@ function draw(exact=false){if(exporting&&exact!==true)return;$('timecode').textC
  const s=cv.width/W();ctx.setTransform(1,0,0,1,0,0);ctx.globalAlpha=1;ctx.filter='none';ctx.fillStyle=project.canvas.background;ctx.fillRect(0,0,cv.width,cv.height);ctx.setTransform(s,0,0,s,0,0);bboxes.clear();
  for(const c of renderOrder()){const lt=time-c.start;if(lt<0||lt>=c.duration)continue;if(lt<transD(c))drawTransition(c,lt);else drawClip(ctx,c,lt,s);}
  const sel=byId(selected);if(sel&&!playing&&!exporting&&bboxes.has(sel.id)){const b=bboxes.get(sel.id);ctx.save();ctx.strokeStyle=getComputedStyle(document.documentElement).getPropertyValue('--accent').trim()||'#ff914d';ctx.lineWidth=3/s;ctx.setLineDash([10/s,6/s]);ctx.strokeRect(b.x,b.y,b.w,b.h);ctx.restore();}
- $('timecode').textContent=`${fmt(time)} / ${fmt(total())}`;placePlayhead();}
+ $('timecode').textContent=`${fmt(time)} / ${fmt(total())}`;placePlayhead();if(!exporting)window.StudioMotion?.drawn();}
 // ------------------------------------------------------------------ keyframes
 const KEYED=['x','y','scale','rot','opacity','zoom','panX','panY','size'];
 const CURVE={linear:k=>k,smooth:k=>k*k*(3-2*k),in:k=>k*k*k,out:k=>1-Math.pow(1-k,3),hold:()=>0,back:FX.EASES.back,bounce:FX.EASES.bounce,elastic:FX.EASES.elastic};
@@ -342,7 +342,7 @@ function drawGraphic(g,c){let im,nw,nh;if(c.kind==='video'){im=players.get(c.id)
  g.drawImage(im,k.x,k.y,k.w,k.h,-w/2,-h/2,w,h);g.restore();}
 
 // ------------------------------------------------------------------ playback
-function setTime(t){time=clamp(t,0,Math.max(total(),0));if(byId(selected)?.keys&&!playing&&!$('inspector').contains(document.activeElement))renderInspector();if(playing){playT0=time;playStart=performance.now();}syncMedia();draw();}
+function setTime(t){time=clamp(t,0,Math.max(total(),0));if((byId(selected)?.keys||byId(selected)?.edit&&window.StudioMotion?.ref)&&!playing&&!$('inspector').contains(document.activeElement))renderInspector();if(playing){playT0=time;playStart=performance.now();}syncMedia();draw();}
 function play(){if(!total())return toast('Add media to the timeline first.');if(time>=total()-.01)time=0;playing=true;playT0=time;playStart=performance.now();setPlayIcon(true);requestAnimationFrame(tick);}
 /** J K L: play back, stop, play forward; press again to go faster. */
 function shuttle(dir){if(!dir)return pause();const r=playing&&Math.sign(rate)===dir?clamp(rate*2,-8,8):dir;if(playing){playT0=time;playStart=performance.now();rate=r;}else{if(r<0&&time<=0)return;play();rate=r;}toast(r===1?'Playing':`${r}×`);}
@@ -436,8 +436,9 @@ $('tlScroll').addEventListener('wheel',e=>{if(!e.ctrlKey)return;e.preventDefault
 
 // ------------------------------------------------------------------ preview interactions
 function stagePoint(e){const r=cv.getBoundingClientRect();return {x:(e.clientX-r.left)/r.width*W(),y:(e.clientY-r.top)/r.height*H()};}
-cv.addEventListener('pointerdown',e=>{if(playing)return;const p=stagePoint(e);const hits=renderOrder().filter(c=>bboxes.has(c.id)).reverse();
+cv.addEventListener('pointerdown',e=>{if(playing)return;const p=stagePoint(e);const MO=window.StudioMotion;const hits=renderOrder().filter(c=>bboxes.has(c.id)).reverse();
  const hit=hits.find(c=>{const b=bboxes.get(c.id);return p.x>=b.x&&p.x<=b.x+b.w&&p.y>=b.y&&p.y<=b.y+b.h;});
+ if(MO?.down(e,p,hit&&!locked(hit.track)?hit:null))return;
  if(hit){select(hit.id);const now=live(hit,time-hit.start);drag={mode:'stage',id:hit.id,p0:p,x0:now.x,y0:now.y,snap:snapshot()};cv.setPointerCapture(e.pointerId);}
  else{const under=onTrack('v1').filter(c=>time>=c.start&&time<end(c)).pop();select(under?under.id:null);}});
 function stageMove(e){const c=byId(drag.id);if(!c)return;const p=stagePoint(e);let x=drag.x0+(p.x-drag.p0.x)/W(),y=drag.y0+(p.y-drag.p0.y)/H();if(Math.abs(x-.5)<.015)x=.5;if(Math.abs(y-.5)<.012)y=.5;for(const [k,v] of [['x',+clamp(x,-.2,1.2).toFixed(4)],['y',+clamp(y,-.2,1.2).toFixed(4)]])c.keys?.[k]?setKey(c,k,v):c[k]=v;draw();}
@@ -459,6 +460,7 @@ function renderInspector(){const box=$('inspector'),c=byId(selected);$('selectio
   <div class="vsec"><b>Shortcuts</b><div class="vkeys">${[['Space','Play / pause'],['S','Split at playhead'],['Del','Delete clip'],['Ctrl D','Duplicate'],['Ctrl Z','Undo (Shift: redo)'],['← →','One frame (Shift: 1 s)'],['J K L','Play back, stop, play'],['I O','Mark a part'],['M','Place a marker'],['Q W','Cut left, cut right'],['Ctrl C V','Copy, paste (Shift V: only the look)'],['Ctrl click','Select several'],['Ctrl wheel','Zoom timeline']].map(([k,v])=>`<div><kbd>${k}</kbd>${v}</div>`).join('')}</div><div class="vnote">Drag text, graphics and 3D components on the preview to move them.</div></div>`;return;}
  const m=media.get(c.media);let h=`<h3><i style="background:${KIND_COLOR[c.kind]}"></i>${esc(c.kind==='model3d'||c.kind==='composition'||c.kind==='atmosphere'||c.kind==='adjust'?label(c):KIND_NAME[c.kind])}</h3>`;
  if(c.kind!=='text'&&c.kind!=='model3d'&&c.kind!=='atmosphere'&&c.kind!=='adjust'&&c.kind!=='composition')h+=`<div class="vnote">${esc(m?.name||'Missing media — upload it again')}${m&&m.duration?` · source ${fmt(m.duration)}`:''}${c.loop?' · repeats':''}${c.fx?` · effects in the MP4: ${esc(c.fx.map(e=>e.type).join(', '))}`:''}</div>`;
+ if(c.kind==='composition')h+=window.StudioMotion?.inspector(c)||'';
  h+=`<div class="vsec"><b>Timing</b>${row('Start (s)',num('start',c.start))}${row('Duration (s)',num('duration',c.duration,.1,.1))}${hasSource(c)?row('Source in (s)',num('in',c.in,.1,0,m?.duration||900)):''}${row('Fade in',range('fadeIn',c.fadeIn||0,0,3,.05,'s'))}${row('Fade out',range('fadeOut',c.fadeOut||0,0,3,.05,'s'))}</div>`;
  if((c.kind==='video'||c.kind==='image')&&!c.pip)h+=`<div class="vsec"><b>Frame</b>${row('Fit',sel('fit',c.fit,[['cover','Fill (crop)'],['contain','Fit (bars)'],['blur','Fit + blurred fill']]))}${row('Motion',sel('motion',c.motion||'none',[['none','None'],['zoom-in','Slow zoom in'],['zoom-out','Slow zoom out']]))}</div>`;
  if(c.kind==='video'||c.kind==='audio')h+=`<div class="vsec"><b>Audio</b>${row('Volume',range('volume',c.volume??1,0,2,.05))}${c.kind==='video'?row('Mute',check('muted',c.muted)):''}<div class="vnote">${m&&!m.hasAudio?'This file has no audio track. ':''}Volume above 1.00 is applied in the export; the preview plays at most 1.00.</div></div>`;
@@ -483,7 +485,7 @@ function model3dInspector(c){const L=S3();if(!L)return '<div class="vnote">Loadi
   if(type==='numbers')return row(lbl,`<input data-k="${key}" data-t="numbers" value="${esc((v||[]).join(', '))}">`);
   if(type==='media')return row(lbl,images.length?sel(key,v||'',images.map(m=>[m.id,m.name])):'<span class="vnote">Upload an image first</span>');return '';}).join('')}<div class="vnote">${esc(p?.label||'')} · from the Doom 3D library. Rendered frame by frame on export.</div></div>`;}
 function readField(el){if(el.dataset.t==='numbers'){const nums=el.value.split(/[ ,;]+/).map(Number).filter(Number.isFinite);return nums.length?nums.slice(0,40):null;}if(el.dataset.t==='bool')return el.checked;if(el.dataset.t==='num'){const v=parseFloat(el.value);return Number.isFinite(v)?v:null;}if(el.dataset.k==='weight')return +el.value;return el.value;}
-function applyField(c,k,v){if(v===null)return;if(k==='lut.id'){if(v)c.lut={id:v,amount:c.lut?.amount??1};else delete c.lut;return;}if(c.keys?.[k]&&typeof v==='number')return setKey(c,k,v);
+function applyField(c,k,v){if(v===null)return;if(k.startsWith('mo.')){window.StudioMotion?.field(c,k.slice(3),v);return;}if(k==='lut.id'){if(v)c.lut={id:v,amount:c.lut?.amount??1};else delete c.lut;return;}if(c.keys?.[k]&&typeof v==='number')return setKey(c,k,v);
  if(c.kind==='composition'&&k.startsWith('child.')){
   const [,path,key,param]=k.split('.');
   const child=path.split('/').reduce((p,id)=>p.children.find(x=>x.id===id),c);
@@ -508,7 +510,7 @@ $('inspector').addEventListener('input',e=>{const el=e.target,c=byId(selected);i
 $('inspector').addEventListener('change',e=>{const el=e.target;if(el.dataset.proj){mutate(()=>{if(el.dataset.proj==='preset'){const p=PRESETS.find(x=>x.id===el.value);if(p)Object.assign(project.canvas,{preset:p.id,width:p.width,height:p.height});}else if(el.dataset.proj==='fps')project.canvas.fps=+el.value;else project.canvas.background=el.value;});applyCanvas();return;}
  if(!el.dataset.k)return;if(editSnap&&editSnap!==snapshot())pushHistory(editSnap);editSnap=null;
  if(['box','stroke','start','duration','in','speed','keyOn'].includes(el.dataset.k)||el.type==='number')renderInspector();});
-$('inspector').addEventListener('click',e=>{const act=e.target.closest('[data-act]')?.dataset.act;if(!act)return;const c=byId(selected);if(c&&window.StudioVideoPanels?.act?.(act,c))return;
+$('inspector').addEventListener('click',e=>{const act=e.target.closest('[data-act]')?.dataset.act;if(!act)return;const c=byId(selected);if(window.StudioMotion?.act(act,c))return;if(c&&window.StudioVideoPanels?.act?.(act,c))return;
  if(c&&act.startsWith('comp:')){compAct(c,act.slice(5),e.target);return;}if(act.startsWith('key:'))mutate(()=>toggleKey(c,act.slice(4)));else if(act==='split')split();else if(act==='dup')duplicate();else if(act==='del')remove();else if(c&&act==='centerx')mutate(()=>{c.x=.5;});else if(c&&act==='centery')mutate(()=>{c.y=.5;});});
 
 function compAct(c,a,el){const P=CP();
@@ -602,7 +604,7 @@ async function openExport(){if(!contentEnd())return toast('Add something to the 
  if(card)$('endCardToggle').onchange=async e=>{const on=e.target.checked;$('exportGo').disabled=true;mutate(()=>{if(on)delete project.endCard;else project.endCard=false;});await openExport();$('endCardToggle')?.focus();};
  $('exportGo').disabled=false;$('exportGo').hidden=false;$('exportDialog').hidden=false;$('exportGo').focus();}
 /** An HTML page on the timeline. On this computer Chrome itself draws it (studio_render.py), the same way as for an agent. */
-const isPage=c=>c.kind==='composition'&&(c.capture==='dom'||(c.children||[]).some(isPage));
+const isPage=c=>c.kind==='composition'&&(c.capture==='dom'||!!c.edit?.layers?.length||(c.children||[]).some(isPage));
 async function runExport(){const go=$('exportGo'),bar=document.querySelector('.vprogress'),msg=$('exportMsg');go.disabled=true;bar.hidden=false;msg.textContent='Preparing overlays…';let awake=null;try{awake=await navigator.wakeLock?.request('screen');}catch(_){}
  try{const pick=n=>document.querySelector(`input[name=${n}]:checked`)?.value,scale=+(pick('exSize')||1),speed=scale===.5?'fast':pick('exSpeed')||'normal';let s;
   if(!hosted()&&project.clips.some(isPage)){s=await api('/render',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({project,size:scale===1?'as-made':scale<1?'draft':'4k',speed})});const began=Date.now();
@@ -637,6 +639,7 @@ function onFull(){const on=fullNow(),b=$('fullBtn'),q=$('previewQuality'),label=
  if(on&&fullQuality==null){fullQuality=q.value;q.value='1';applyCanvas();}else if(!on&&fullQuality!=null){q.value=fullQuality;fullQuality=null;applyCanvas();}fitStage();}
 $('fullBtn').onclick=toggleFull;document.addEventListener('fullscreenchange',onFull);document.addEventListener('webkitfullscreenchange',onFull);window.addEventListener('resize',fitStage);
 document.addEventListener('keydown',e=>{if(e.target.closest('input,textarea,select')||!$('exportDialog').hidden){if(e.key==='Escape'&&!$('exportDialog').hidden)$('exportClose').click();return;}
+ if(window.StudioMotion?.keys(e)){e.preventDefault();return;}
  const k=e.key.toLowerCase(),mod=e.ctrlKey||e.metaKey,frame=1/(project.canvas.fps||30);
  if(k===' '){e.preventDefault();playing?pause():play();}
  else if(mod&&k==='z'){e.preventDefault();e.shiftKey?redo():undo();}else if(mod&&k==='y'){e.preventDefault();redo();}
@@ -683,11 +686,15 @@ async function sceneWords(c,at){const {clip,t}=DoomCompositionTree.plan(c,at-c.s
 async function checkFilm(p,tell){if(p)await take(p);if(playing)pause();if(project.clips.every(c=>!c.media||media.has(c.media)))await ready();try{return await StudioVideoCheck.run(tell);}finally{applyCanvas();syncMedia();}}
 /** A ready scene as a clip to put in a project, for agents. */
 async function scene(name){const item=(await DoomScenes.all()).find(s=>s.name===name);if(!item)throw Error(`There is no scene called "${name}".`);project=blank();await addScene(name,{start:0});const mine=project.clips;if(!mine.length)throw Error('The scene could not be opened.');return {title:item.title,about:item.about,settings:item.params||[],clips:mine};}
+/** What is in a scene that can be changed, and changing it: for agents. Without an id, the first composition of the film. */
+const sceneOf=id=>{const c=id?byId(id):project.clips.find(k=>k.kind==='composition');if(c?.kind!=='composition')throw Error(id?`There is no scene with the id "${id}".`:'This film has no scene.');return c;};
+async function sceneThings(p,id,at){await take(p);const c=sceneOf(id);selected=c.id;return {clip:c.id,name:c.name,width:c.width||W(),height:c.height||H(),duration:c.duration,...await StudioMotion.things(c,at)};}
+async function editScene(p,id,steps){await take(p);const c=sceneOf(id);selected=c.id;const notes=await StudioMotion.run(c,steps);return {project,notes};}
 async function edit(p,steps){const mine=await take(p),notes=[];for(const [i,q] of steps.entries()){try{const n=await StudioCuts.run(mine,q,cutKit);notes.push(n||'Done.');}catch(e){throw Error(`Step ${i+1} (${q.op}): ${e.message}`);}}return {project:mine,notes,seconds:+total().toFixed(2)};}
 async function catalog(){const L=await three();return {...FX.catalog(),...(window.StudioVideoPro?.catalog()||{}),transitions:TR.LIST.map(({id,name,group,family})=>({id,name,group,family})),objects:L.PRESETS.map(({id,label:name})=>({id,name})),backgrounds:L.atmosphere.PRESETS.map(q=>q.name),textDesigns:VT.catalog(),edits:StudioCuts.catalog(),guide:StudioVideoProject.guide};}
 /** People whose music or voices must be named where the video is posted. */
 const credits=()=>[...new Set(project.clips.map(c=>media.get(c.media)).filter(m=>m?.needsCredit||(m?.voice&&m.credit)).map(m=>(m.voice?'Voice: ':'Music: ')+m.credit))];
-window.DoomVideo={get revision(){return currentRevision();},apply:applyCommands,kit:{adopt,Atmo:()=>Atmo(),$,cutKit,live,keyTimes,picked,off,locked,loadProject,credits,refreshMedia,applyCanvas,KEYED,CURVE,fontStr,loadFonts,TEXT_PRESETS,uid,clamp,esc,fmt,toast,byId,end,total,onTrack,freeLayer,before,transD,room,spd,srcTime,srcDur,hasSource,mutate,api,upload,status,auth,label,select,setTime,renderLibrary,renderTimeline,renderInspector,addMedia,addText,range,row,sel,check,color,num,remove,split,closeGaps,API,TEXT_DEFAULTS,draw,player,image,canvas:cv,
-  get project(){return project;},get media(){return media;},get selected(){return byId(selected);},get time(){return time;},get playing(){return playing;},get pps(){return pps;},W,H},renderProject,still,edit,catalog,check:checkFilm,frameAt,sceneWords,scene,addScene,
+window.DoomVideo={get revision(){return currentRevision();},apply:applyCommands,kit:{adopt,Atmo:()=>Atmo(),$,cutKit,live,keyTimes,picked,off,locked,loadProject,credits,refreshMedia,applyCanvas,KEYED,CURVE,fontStr,loadFonts,TEXT_PRESETS,uid,clamp,esc,fmt,toast,byId,end,total,onTrack,freeLayer,before,transD,room,spd,srcTime,srcDur,hasSource,mutate,api,upload,status,auth,label,select,setTime,renderLibrary,renderTimeline,renderInspector,addMedia,addText,range,row,sel,check,color,num,remove,split,closeGaps,API,TEXT_DEFAULTS,draw,player,image,canvas:cv,compBox,compOpts,stagePoint,
+  get project(){return project;},get media(){return media;},get selected(){return byId(selected);},get time(){return time;},get playing(){return playing;},get pps(){return pps;},W,H},renderProject,still,edit,catalog,check:checkFilm,sceneThings,editScene,frameAt,sceneWords,scene,addScene,
  get project(){return project;},template:(id,o)=>StudioVideoPro.template(id,o),addMedia:id=>media.has(id)&&addMedia(media.get(id)),refreshMedia,setTime,buildSpec};
 })();

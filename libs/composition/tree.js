@@ -3,6 +3,7 @@
 (function(root) {
   'use strict';
   const node = typeof module === 'object' && module.exports;
+  const Motion = node ? require('./motion.js') : root.DoomMotion;
   const M = node ? require('./manifest.js') : root.DoomCompositionManifest;
   const clock = node ? require('./clock.js') : root.DoomClock;
   const MAX_DEPTH = 4, MAX_LAYERS = 24;
@@ -15,7 +16,7 @@
       if (++count > MAX_LAYERS || depth > MAX_DEPTH) fail('Use at most 24 layers and four levels per composition.');
       if (!c || c.kind !== 'composition' || !M.validId(c.id)) fail('Expected a composition with a stable id.');
       const out = M.clean(c, {canvas:size, say:fail});
-      for (const id of Object.values(out.assets)) if (media && !media.has(id)) fail('Missing media ' + id);
+      for (const id of [...Object.values(out.assets), ...Motion.pictures(out.edit)]) if (media && !media.has(id)) fail('Missing media ' + id);
       out.kind = 'composition';
       out.id = c.id;
       out.start = c.start ?? 0;

@@ -18,6 +18,8 @@ FFmpeg and Node have to be on `PATH`. The first account made is the owner; after
 - **Poster:** layers, templates, charts, 3D objects, background removal, image import, PNG, JPG, PDF and SVG.
 - **Video:** timeline, transitions, effects, moving text, captions, voices, music, MP4 export.
 - **Ready scenes:** 411 animated scenes (charts, captions, titles, 3D, maps, transitions) to add and change.
+- **Change a scene by hand:** click words, pictures or shapes in the preview; set colours, chart numbers and movement beside it.
+- **Motion design:** text, shapes, drawn lines and pictures as layers, with keyframes, a speed graph, ready movements and groups (the Motion button under the preview).
 - **Film check:** Doom watches the film and lists what to fix before the export.
 - **Code scenes:** videos written in HTML, GSAP, canvas or three.js run in Doom's own engine ([COMPOSITIONS.md](COMPOSITIONS.md)).
 - **HTML to MP4:** a web page or your own HTML becomes a film, drawn frame by frame by Chrome, from the editor or by an agent.

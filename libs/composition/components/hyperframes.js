@@ -81,6 +81,7 @@ export default function hyperframes(project, params = {}) {
     return startOf(other, comp, seen) + num(other.dataset.duration, 0) + (m[3] ? (m[2] === '-' ? -1 : 1) * m[3] : 0);
   }
 
+  let before = NaN;
   return {
     async setup(ctx) {
       for (const [family, file, d] of project.fonts) ctx.loadFont(family, file, d);
@@ -100,9 +101,16 @@ export default function hyperframes(project, params = {}) {
       if (wrap && !document.querySelector('[data-composition-id]:not([data-composition-src])')) { js.push(...take(wrap.content)); for (const s of wrap.content.querySelectorAll('style')) { style(s.textContent); s.remove(); } wrap.replaceWith(wrap.content); }
       const root = document.querySelector('[data-composition-id]:not([data-composition-src])'), vars = variables(doc.documentElement, given); bind(document.documentElement, vars);
       mount({ id: root.getAttribute('data-composition-id'), root, host: null, parent: null }, vars);
+      DOOM.mark(); // everything that is written stands; the scripts have not run
       if (project.timers) DOOM.playForward(); // setTimeout and setInterval of the page ring on the film's clock
       await document.fonts.ready;
       if (document.readyState !== 'complete') await new Promise(ok => window.addEventListener('load', ok, { once: true }));
+      // Models and pictures that three.js fetches are part of the scene: without them the first frames would be empty.
+      let loading = 0, loaded = 0; const count = (proto, k) => { const real = proto?.[k]; if (real) proto[k] = function (...a) { loading++; loaded++; const p = real.apply(this, a), end = () => { DOOM.wait(0).then(() => { loading--; }); }; p.then(end, end); return p; }; };
+      count(window.GPU?.prototype, 'requestAdapter'); count(window.GPUAdapter?.prototype, 'requestDevice'); // scenes drawn with WebGPU start when it does
+      if ([...scripts.map(s => s[0]), ...js].some(s => /^\+three/.test(s.lib || '') || /["']three(\/|["'])/.test(s.code || ''))) {
+        const m = (await import('three')).DefaultLoadingManager, { itemStart, itemEnd } = m; m.itemStart = u => { loading++; loaded++; itemStart.call(m, u); }; m.itemEnd = u => { loading--; itemEnd.call(m, u); };
+      }
       for (const [{ code, module, lib }, own, host] of [...scripts, ...js.map(c => [c, vars])]) {
         if (lib?.[0] === '+') { const mod = await import(lib.slice(1)); window.THREE = lib === '+three' ? { ...mod } : Object.assign(window.THREE || {}, mod); continue; }
         if (lib) { await new Promise((ok, no) => { const s = document.createElement('script'); s.onload = ok; s.onerror = () => no(Error(`The Studio could not load ${lib}.`)); s.src = document.documentElement.dataset.studio + '/libs/composition/vendor/' + lib; document.body.append(s); }); continue; }
@@ -113,7 +121,12 @@ export default function hyperframes(project, params = {}) {
       }
       // The page's own "when it has loaded" code: for this document that moment passed before its scripts came in.
       document.dispatchEvent(new Event('DOMContentLoaded', { bubbles: true })); window.dispatchEvent(new Event('load'));
-      await Promise.all(Object.values(window.__hf.buildReady));
+      // A page may wait for its own timers before it is ready, and the film's clock stands still until then: let them ring.
+      let stood = false; const standing = Promise.all(Object.values(window.__hf.buildReady)).then(() => { stood = true; }, e => { stood = true; throw e; });
+      while (!stood) { await Promise.race([standing, DOOM.wait(20)]); if (!stood) await DOOM.ringNext(); }
+      await standing;
+      for (let i = 0; i < 1500 && loading > 0; i++) await DOOM.wait(20);
+      if (loaded) for (let i = 0; i < 5; i++) { await DOOM.wait(10); await DOOM.ringNext(); } // what the page does when they are there
       const late = () => comps.some(c => !window.__timelines[c.id] && !(c.root.hasAttribute('data-no-timeline') || c.host?.hasAttribute('data-no-timeline')));
       for (let i = 0; i < 200 && late(); i++) { await DOOM.ringNext(); await DOOM.wait(50); } // some build theirs after fonts or pictures
       for (const el of document.querySelectorAll('[data-hidden]')) el.style.visibility = 'hidden';
@@ -126,20 +139,25 @@ export default function hyperframes(project, params = {}) {
       const long = el => el.tagName === 'IMG' ? 3 : el.tagName === 'VIDEO' && el.duration && !el.loop ? (el.duration - num(el.dataset.mediaStart, 0)) / rate(el) : Infinity;
       for (const x of timed) { x.start = startOf(x.el, x.comp); x.end = x.start + num(x.el.dataset.duration, long(x.el)); x.free = /absolute|fixed/.test(getComputedStyle(x.el).position); x.scene = comps.find(c => c.host === x.el); }
     },
-    async seek(t) {
-      comps[0].now = t; comps[0].on = true;
-      for (const c of comps.slice(1)) { c.at ??= timed.find(x => x.el === c.host)?.start || 0; c.now = c.parent.now - c.at; }
-      for (const x of timed) {
-        const on = x.comp.now >= x.start - 1e-6 && x.comp.now < x.end - 1e-6 && !x.el.hasAttribute('data-hidden');
-        if (x.el.tagName === 'VIDEO') x.el.doomTime = num(x.el.dataset.mediaStart, 0) + Math.max(0, x.comp.now - x.start) * rate(x.el);
-        x.el.style.visibility = on ? '' : 'hidden'; x.el.toggleAttribute('data-doom-off', !on && x.free);
-        if (x.scene) x.scene.on = on;
-      }
-      for (const c of comps) if (c.on && (!c.parent || c.parent.on !== false)) (c.tl = window.__timelines[c.id] || c.tl)?.seek(Math.max(0, c.now), false);
-      if (project.plain) for (const tl of Object.values(window.__timelines)) tl?.pause?.().seek(t, false);
+    async seek(t, ctx) {
+      // A scene that draws in onUpdate draws before the movements that begin later have their new values. Played in order that is one
+      // frame late; after a jump it would be the old picture. So a jump goes through the frame before it, as playing does.
+      const step = 1 / ctx.fps; if (t > step && (ctx.again || !(Math.abs(t - before) < 1.5 * step))) to(t - step); before = t; to(t);
       players(t);
       const drawing = []; window.__hfTypegpuTime = window.__hfThreeTime = t; // scenes that draw their own frame are told the time and waited for
       window.dispatchEvent(new CustomEvent('hf-seek', { detail: { time: t, waitUntil: p => drawing.push(p) } })); await Promise.all(drawing);
     },
   };
+  function to(t) {
+    comps[0].now = t; comps[0].on = true;
+    for (const c of comps.slice(1)) { c.at ??= timed.find(x => x.el === c.host)?.start || 0; c.now = c.parent.now - c.at; }
+    for (const x of timed) {
+      const on = x.comp.now >= x.start - 1e-6 && x.comp.now < x.end - 1e-6 && !x.el.hasAttribute('data-hidden');
+      if (x.el.tagName === 'VIDEO') x.el.doomTime = num(x.el.dataset.mediaStart, 0) + Math.max(0, x.comp.now - x.start) * rate(x.el);
+      x.el.style.visibility = on ? '' : 'hidden'; x.el.toggleAttribute('data-doom-off', !on && x.free);
+      if (x.scene) x.scene.on = on;
+    }
+    for (const c of comps) if (c.on && (!c.parent || c.parent.on !== false)) (c.tl = window.__timelines[c.id] || c.tl)?.seek(Math.max(0, c.now), false);
+    if (project.plain) for (const tl of Object.values(window.__timelines)) tl?.pause?.().seek(t, false);
+  }
 }

@@ -74,7 +74,7 @@ OPEN_PAGES = {'index.html', 'video.html'}
 SEARCH_PAGES: dict[str, str] = {}
 OPEN_TYPES = {'.js', '.css', '.ttf', '.woff', '.woff2', '.ico'}
 # Files of the ready-made scenes. Their pages are read as text by the editor and never opened as pages of the Studio.
-SCENE_TYPES = {'.json', '.html', '.jpg', '.jpeg', '.png', '.webp', '.svg', '.glb', '.hdr', '.bin', '.wav', '.mp3'}
+SCENE_TYPES = {'.json', '.html', '.mjs', '.jpg', '.jpeg', '.png', '.webp', '.svg', '.glb', '.hdr', '.bin', '.wav', '.mp3'}
 PRIVATE_FOLDERS = {'__pycache__', 'node_modules', 'deploy', 'skills', 'data', 'mcp-output', 'qa', 'deliverables', 'video-media', 'video-exports', 'voices'}
 
 
@@ -981,6 +981,10 @@ class Handler(SimpleHTTPRequestHandler):
                 self.send_header('Content-Length', str(len(picture)))
                 self.end_headers()
                 self.wfile.write(picture)
+            elif path == '/api/video/scene/things':
+                self._json(studio_render.things(body.get('project'), body.get('clip'), body.get('at'), self._own_address(), self._extract_token() or ''))
+            elif path == '/api/video/scene/change':
+                self._json(studio_render.change(body.get('project'), body.get('clip'), body.get('steps'), self._own_address(), self._extract_token() or ''))
             elif path == '/api/video/stills':
                 self._json({'pictures': [__import__('base64').b64encode(p).decode() for p in studio_render.stills(body.get('project'), body.get('at') or [], self._own_address(), self._extract_token() or '')]})
             elif path == '/api/video/project':  # a film drawn on an agent's computer: its project, so it can be opened and changed here

@@ -5,6 +5,7 @@
  */
 (function (root) {
   'use strict';
+  const Motion = () => root.DoomMotion || require('./motion.js');
   const SCHEMA = 1;
   const DEPS = {
     three: 'three.js r170 as the module "three", and its addons as "three/addons/…" (GLTFLoader, SkeletonUtils, OrbitControls is not useful here)',
@@ -75,6 +76,7 @@
       m.params[k] = v;
     }
     if (r.overrides && typeof r.overrides === 'object') m.overrides = cleanOverrides(r.overrides, say);
+    const edit = r.edit && Motion().clean(r.edit, w => say('In "edit": ' + w)); if (edit) m.edit = edit;
     return m;
   }
 
@@ -128,6 +130,7 @@
     ctx: 'ctx.canvas, ctx.width, ctx.height, ctx.fps, ctx.duration, ctx.params (resolved values), ctx.asset(name) -> {url, bytes, type}, ctx.random(key) (same number for the same key every time), ctx.mixer(three AnimationMixer) (driven with setTime), ctx.timeline(gsap timeline) (sought to t), ctx.uniform(uniform, t => value), ctx.ready(promise), ctx.registerParameter({id, label, type: number|color|boolean|choice|text|vector3, min, max, step, default, options}), ctx.registerObject({id, object, editable: {position, rotation, scale, visible, color}}), ctx.simulation({make, step, dt}) (fixed-step, seekable), ctx.loadFont(family, file) (a font from the Studio fonts, e.g. "Inter[opsz,wght].ttf", ready before the first frame).',
     determinism: 'Inside a composition Date.now(), new Date(), performance.now() and requestAnimationFrame follow the Studio clock, and Math.random() is seeded once per load. Use ctx.random(key) for anything decided per frame. CSS animations and Web Animations are paused and set to t. setTimeout and setInterval are not driven by the clock unless the code calls DOOM.playForward() first; then the page is played from its start, which is slower. Prefer seek(t).',
     sandbox: 'The code runs in a sandboxed frame with no network, no cookies and no access to the Studio page. It may load only three.js and GSAP from the Studio, the Studio components as "doom/components/<name>.js" (glass-orb, artistic-gradient, kinetic-type, kinetic-captions), and files you pass in "assets". Errors come back with the line number.',
+    edit: () => `clip.edit changes a scene without touching its code: {colors: {"#old": "#new"}, tables, words, texts, parts: {"~ref": values}, layers: [...]}. Use scene_parts and edit_scene to write it. Movements for in and out: ${Motion().MOVE_NAMES.map(x => x[0]).join(', ')}. For loop: ${Motion().LOOP_NAMES.map(x => x[0]).join(', ')}. Eases: ${Motion().EASE_NAMES.map(x => x[0]).join(', ')}, or [x1, y1, x2, y2]. An empty scene to design on: {kind: "composition", track: "v1", start: 0, duration: 5, capture: "dom", source: "DOOM.composition({ setup() {}, seek() {} });", html: "<div style='position:absolute;inset:0;background:#15111a'></div>"}`,
     editing: 'Registered parameters show up in the inspector and change live without re-running setup when update() handles them. Registered objects can be moved, turned, scaled, hidden or recoloured from the project ("overrides"); those human changes win over the code and survive when the source is replaced.',
   };
 
@@ -144,12 +147,13 @@
       + `<script type="importmap">${JSON.stringify(map).replace(/</g, '\\u003c')}</script>\n`
       + `<style>html,body{margin:0;width:${m.width}px;height:${m.height}px;overflow:hidden;background:transparent}</style>\n`
       + (m.css ? `<style>${m.css.replace(/<\/style/gi, '<\\/style')}</style>\n` : '')
-      + `<script src="${lib}/composition/clock.js"></script>\n<script src="${lib}/composition/manifest.js"></script>\n${deps}`
-      + `<script src="${lib}/composition/sandbox.js"></script>\n</head><body>${m.html || ''}\n<script type="module">\n`;
+      + `<script src="${lib}/composition/clock.js"></script>\n<script src="${lib}/composition/motion.js"></script>\n<script src="${lib}/composition/manifest.js"></script>\n${deps}`
+      + `<script src="${lib}/composition/drawn.js?v=20270102"></script>\n<script src="${lib}/composition/stage.js?v=20270102"></script>\n<script src="${lib}/composition/sandbox.js?v=20270102"></script>\n</head><body>${m.html || ''}\n<script type="module">\n`;
     const line = top.split('\n').length - 1;
     return top.replace('@@LINE@@', String(line)) + m.source.replace(/<\/script/gi, '<\\/script') + '\n</script></body></html>';
   }
 
+  GUIDE.edit = GUIDE.edit();
   const api = { page, validId, SCHEMA, DEPS, LIMITS, clean, cleanParameter, cleanOverrides, resolveParams, GUIDE };
   if (typeof module === 'object' && module.exports) module.exports = api;
   else root.DoomCompositionManifest = api;

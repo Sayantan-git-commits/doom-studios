@@ -352,9 +352,39 @@ def register(server) -> None:
 
     @server.tool()
     def use_scene(name: str) -> dict:
-        """A ready scene as clips to put in project.clips. Change its words, numbers and colours in the clip's params ("settings" lists them), and set start and duration.
+        """A ready scene as clips to put in project.clips. Change its words, numbers and colours in the clip's params ("settings" lists them); everything else in it, chart data and pictures included, with scene_parts and edit_scene. Set start and duration.
         Never leave its sample words or sample numbers in a finished film."""
         return call('/scene', {'name': name})
+
+    @server.tool()
+    def scene_parts(project: dict, clip: str = '', at: float | None = None) -> dict:
+        """What is in one scene (a clip of kind "composition") and can be changed without touching its code: the things it shows at a moment (texts, pictures,
+        shapes, words drawn on a canvas and the objects of a 3D scene, each with a ref, place and look; "on" says canvas or 3d), every colour it uses, the tables of numbers and words behind its charts, and words written in its code.
+        clip: the clip's id (the first scene when left out). at: seconds into that clip (its middle when left out)."""
+        return call('/scene/things', {'project': project, 'clip': clip, 'at': at})
+
+    @server.tool()
+    def edit_scene(project: dict, steps: list[dict], clip: str = '') -> dict:
+        """Change a scene, or add motion design to it, and get the changed project back. Look at scene_parts first and at preview_video after.
+
+        Steps, in order. Name a thing by "ref" from scene_parts, or by "find": words it shows. "at" (seconds into the clip) says when it can be seen.
+        {"op": "text", "find": "Monthly Revenue", "to": "Sales 2027"}          new words, in the scene's own font and movement
+        {"op": "color", "from": "#326fa8", "to": "#ff914d"}                    a colour everywhere in the scene
+        {"op": "table", "key": "revenueData", "value": [4, 9, 16, 12, 20, 31]}  a chart's own numbers: the whole list, in the same form
+        {"op": "word", "from": "Ship it today", "to": "Out now"}               words drawn by the code
+        {"op": "picture", "find": "logo", "media": "<id of a picture>"}        another photo or logo
+        {"op": "set", "find": "Revenue", "values": {"x": 40, "scale": 1.2, "color": "#ffffff", "keys": {"opacity": [{"t": 0, "v": 0}, {"t": 1, "v": 1, "e": "out"}]}}}
+        {"op": "layer", "layer": {"type": "text", "text": "Hello", "x": 540, "y": 300, "size": 120, "each": "letters", "in": {"id": "pop", "gap": 0.05}}}
+        {"op": "remove", "ref": "a ref"}                                       take a layer away, or put a thing back as the scene made it
+
+        A thing with "on": "canvas" takes words, look and place but no keys or movements. A 3D object takes x, y, scale, rot, rx, ry, fill, opacity, image, keys, in, out and loop.
+
+        Layer types: text, rect, ellipse, line, star, polygon, path (d: [[x, y] or [x, y, inX, inY, outX, outY]]), image (image: media id), group.
+        Values for both: x, y (pixels of the scene; for a thing of the scene they are a shift), scale, sx, sy, rot, rx, ry, opacity, blur, color, fill, fill2, angle, strokeColor,
+        stroke, trimA, trimB (0 to 1: how much of a line is drawn), size, font, weight, spacing, line, align, radius, w, h, shadow, cropL/R/T/B (percent), ax, ay, hide.
+        Layers also have name, start, end and parent (the id of a layer they follow). keys: {value: [{t, v, e}]}, t in seconds of the scene, e an ease or [x1, y1, x2, y2].
+        in and out: {id, d, at, gap, ease}; loop: {id, much}. video_guide ("composition", then "edit") lists their names. For an empty scene to design on, video_guide has the clip."""
+        return call('/scene/change', {'project': project, 'clip': clip, 'steps': steps})
 
     @server.tool()
     def render_video(project: dict, size: str = 'as-made', speed: str = 'normal') -> dict:

@@ -24,6 +24,18 @@ Each level maps the local time through offset, speed or remap, loop, reverse and
 
 Set `capture` to `dom` and give `html` and `css`. The page is drawn as Chrome draws it, transparent where it has no background. Move it with GSAP, CSS or Web Animations. The example `page` is a start. For Hindi, load `Poppins-Bold.ttf`; Inter has no Devanagari. See HTML to MP4 below for what is drawn.
 
+## Change a scene without its code
+
+Click a thing in the preview and change it on the right, or open **Motion** for layers, keyframes and the speed graph. Agents use `scene_parts` and `edit_scene`. Everything is kept in `clip.edit`, apart from the code, so it can always be put back:
+
+- `colors` `{"#old": "#new"}`, `tables` (chart data by key) and `words` are written into the code before it runs (`source` in `libs/composition/motion.js`).
+- `texts` and `parts`: a thing is named `~12` (the 12th element of the written page) or `~12>0.2` (a child its script made). A part has a place, size, look, `keys`, `in`, `out` and `loop`; `stage.js` lays them over each frame in the sandbox and takes them off before the next one.
+- `layers`: own text, shapes, paths, pictures and groups, with `start`, `end` and `parent`.
+
+Times are seconds of the scene. Words and pictures a script draws on a 2D canvas have refs such as `^0.1.Hello` (canvas 0, the second time in one drawing that it writes "Hello") and take text, colour, font, size, place, turn and another picture; they hold no keyframes, because many scenes draw them only once. Objects of a three.js scene have refs such as `@0>2.1` and take place (pixels of the picture), size, turn, colour, opacity, another picture and every keyframe and movement. What one shader computes is one picture: only its settings and colours can be changed. `libs/composition/drawn.js` does this. If the code of a scene is rewritten, the numbers in `~12` may mean other elements.
+
+`node scene-edit-checks.cjs [data|mouse|panel|render]` checks this with a real mouse and compares the preview with the renderer.
+
 ## HTML to MP4
 
 In the editor: 3D panel, Code compositions, Open an HTML folder, then Export. For agents: `preview_html`, `check_html` and `render_html`, with `html` (the page as text), `folder` (with `index.html`) or both.

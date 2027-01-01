@@ -1,0 +1,71 @@
+/* Changing a scene by hand and the Motion panel. Amber means "chosen", as everywhere in the Studio. */
+#moOver{position:absolute;pointer-events:none;z-index:3}
+#moOver svg{position:absolute;inset:0;width:100%;height:100%;overflow:visible}
+#moOver svg polygon{fill:none;stroke:var(--accent);stroke-width:1.5}
+#moOver svg .way{fill:none;stroke:var(--accent);stroke-width:1.5;stroke-dasharray:4 4}
+#moOver svg .pen{fill:none;stroke:var(--accent);stroke-width:2}
+#moOver svg circle{fill:#fff;stroke:var(--accent);stroke-width:2}
+.mo-box{position:absolute;outline:1.5px solid var(--accent);outline-offset:2px}
+.mo-box.group{outline-style:dashed}
+.mo-box i{position:absolute;width:10px;height:10px;margin:-5px;background:#fff;border:2px solid var(--accent);pointer-events:auto;touch-action:none}
+.mo-box i::after{content:"";position:absolute;inset:-7px}
+.mo-box i[data-h=nw]{left:-3px;top:-3px;cursor:nwse-resize}.mo-box i[data-h=ne]{left:calc(100% + 3px);top:-3px;cursor:nesw-resize}
+.mo-box i[data-h=sw]{left:-3px;top:calc(100% + 3px);cursor:nesw-resize}.mo-box i[data-h=se]{left:calc(100% + 3px);top:calc(100% + 3px);cursor:nwse-resize}
+.mo-box i[data-h=e],.mo-box i[data-h=s]{display:none}
+.mo-box.sides i[data-h=e]{display:block;left:calc(100% + 3px);top:50%;height:18px;margin-top:-9px;width:6px;cursor:ew-resize}
+.mo-box.sides i[data-h=s]{display:block;left:50%;top:calc(100% + 3px);width:18px;margin-left:-9px;height:6px;cursor:ns-resize}
+.mo-box i[data-h=turn]{left:50%;top:-24px;border-radius:50%;cursor:grab}
+.mo-box span{position:absolute;left:-2px;bottom:calc(100% + 7px);max-width:160px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-size:11px;line-height:1;color:var(--accent-ink);background:var(--accent);padding:3px 6px}
+#moOver textarea{position:absolute;pointer-events:auto;resize:both;background:var(--paper);color:var(--ink);border:2px solid var(--accent);padding:4px 8px;line-height:1.15;font-family:inherit;font-weight:600;z-index:4}
+.mo-tools{display:grid;grid-template-columns:repeat(3,1fr);gap:6px}
+.mo-tools button{display:flex;flex-direction:column;align-items:center;gap:4px;min-height:52px;padding:6px 2px;font-size:11px}
+.mo-tools svg{width:18px;height:18px}
+.mo-gap{flex:1}
+.mo-part textarea{width:100%;min-height:58px;resize:vertical}
+.mo-colours{display:flex;flex-wrap:wrap;gap:6px}
+.mo-colours input{width:36px;height:32px;padding:2px;cursor:pointer}
+.mo-table summary{cursor:pointer;font-size:12px;font-weight:600;padding:4px 0}
+.mo-scroll{overflow:auto;max-height:300px;margin:4px 0 8px}
+.mo-table table{border-collapse:collapse;width:100%}
+.mo-table th{font-size:11px;font-weight:600;color:var(--muted);text-align:left;padding:2px 4px;white-space:nowrap;position:sticky;top:0;background:var(--paper)}
+.mo-table td{padding:1px}
+.mo-table td input{width:100%;min-width:58px;min-height:30px;padding:3px 6px;font-size:12px;border-radius:0;font-variant-numeric:tabular-nums}
+.mo-table td button{min-height:28px;width:26px;padding:0;background:none;color:var(--muted)}
+.vsec details input[data-word]{width:100%;margin-top:6px}
+#motionBtn[aria-pressed=true]{background:var(--accent-soft);color:var(--accent)}
+.vtlbody[hidden],#motionPanel[hidden]{display:none}
+#motionPanel{flex:1;min-height:0;display:grid;grid-template-columns:210px minmax(0,1fr) 190px}
+.mo-left{display:flex;flex-direction:column;min-height:0;border-right:1px solid var(--line)}
+.mo-head{display:flex;gap:4px;height:30px;padding:2px 6px;border-bottom:1px solid var(--line)}
+.mo-head button{flex:1;min-height:24px;padding:0 6px;font-size:11px;white-space:nowrap}
+.mo-head button[aria-pressed=true]{color:var(--accent)}
+.mo-names{flex:1;overflow:hidden auto;scrollbar-width:none}
+.mo-names .vnote{padding:10px}
+.mo-row{height:30px;display:flex;align-items:center;gap:6px;border-bottom:1px solid var(--track-line,var(--line));font-size:12px;position:relative;box-sizing:border-box}
+.mo-names .mo-row{padding-right:8px;cursor:pointer}
+.mo-row.sub{height:24px;color:var(--muted);font-size:11px}
+.mo-names .mo-row.sub{padding-left:36px}
+.mo-row span{flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.mo-row.on{background:var(--accent-soft)}.mo-row.faint span{opacity:.6}
+.mo-row input{min-height:24px;width:100%;padding:0 6px}
+.mo-eye{width:28px;min-height:28px;padding:0;background:none;opacity:.6}.mo-eye svg{width:14px;height:14px}.mo-eye[aria-pressed=true]{opacity:.2}
+.mo-right{position:relative;overflow:auto;outline:none;touch-action:none}
+.mo-right:focus-visible{box-shadow:inset 0 0 0 2px var(--accent)}
+.mo-ruler{height:30px;position:sticky;top:0;background:var(--paper);border-bottom:1px solid var(--line);z-index:2;cursor:ew-resize}
+.mo-ruler span{position:absolute;bottom:4px;transform:translateX(-50%);font-size:11px;color:var(--muted);font-variant-numeric:tabular-nums}
+.mo-ruler span:first-child{transform:none}
+.mo-bar{position:absolute;top:5px;bottom:5px;background:var(--gfx);opacity:.75;cursor:grab}
+.mo-bar.part{background:var(--line);opacity:.7;cursor:pointer}
+.mo-bar u{position:absolute;top:0;bottom:0;width:7px;background:rgba(255,255,255,.4);cursor:ew-resize}.mo-bar u[data-side=start]{left:0}.mo-bar u[data-side=end]{right:0}
+.mo-row em{position:absolute;bottom:5px;height:4px;background:var(--accent);pointer-events:none}
+.mo-key{position:absolute;top:50%;width:10px;height:10px;margin:-5px;rotate:45deg;background:var(--cream,#fff);border:1px solid var(--paper);cursor:pointer;z-index:1}
+.mo-key::after{content:"";position:absolute;inset:-5px}
+.mo-key.on{background:var(--accent);scale:1.25}
+.mo-now{position:absolute;top:0;width:2px;height:100%;min-height:100%;margin-left:-1px;background:var(--accent);pointer-events:none;z-index:3}
+.mo-graph{border-left:1px solid var(--line);padding:8px;overflow:auto;display:grid;gap:6px;align-content:start}
+.mo-graph svg{width:100%;max-width:170px;justify-self:center;touch-action:none;overflow:visible}
+.mo-graph svg[hidden]{display:none}
+.mo-graph .grid{fill:none;stroke:var(--line)}.mo-graph polyline{fill:none;stroke:var(--accent);stroke-width:2}
+.mo-graph .arm{stroke:var(--muted);fill:none}.mo-graph circle{fill:var(--ink);cursor:grab}
+.mo-ease{display:grid;grid-template-columns:1fr 1fr;gap:6px}.mo-ease select,.mo-ease>.vnote{grid-column:1/-1}.mo-ease input,.mo-ease button,.mo-ease select{min-height:30px;min-width:0;font-size:12px}
+@media (max-width:1240px){#motionPanel{grid-template-columns:160px minmax(0,1fr) 160px}}

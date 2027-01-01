@@ -9,10 +9,10 @@
 <link rel="icon" type="image/png" href="doom-mark-icon.png?v=2">
 <script>try{const m=localStorage.getItem('doom-studio-theme');if(m==='light'||m==='dark')document.documentElement.dataset.theme=m;}catch(_){}</script>
 <script>try{if(!localStorage.getItem('doom_auth_token')){document.documentElement.style.display='none';const q=new URLSearchParams(location.search);q.set('next','video');location.replace('index.html?'+q);}}catch(_){}</script>
-<link rel="stylesheet" href="video-editor.css?v=20261224-page">
+<link rel="stylesheet" href="video-editor.css?v=20270102">
 <script type="importmap">{"imports":{"three":"./lib3d/vendor/three/build/three.module.js","three/addons/":"./lib3d/vendor/three/examples/jsm/"}}</script>
 <style>.vscenes-title{margin:10px 0 6px;font-size:13px}.vscenes{display:grid;grid-template-columns:1fr 1fr;gap:6px;margin-bottom:10px}.vscenes button{min-height:40px;font-size:12px}</style>
-<style>@font-face{font-family:"Studio Headline";src:url(fonts/StudioHeadline.ttf);font-display:swap}</style><link rel="stylesheet" href="doom.css?v=1">
+<style>@font-face{font-family:"Studio Headline";src:url(fonts/StudioHeadline.ttf);font-display:swap}</style><link rel="stylesheet" href="video-motion.css?v=20270102"><link rel="stylesheet" href="doom.css?v=1">
 </head>
 <body>
 <header class="topbar">
@@ -218,17 +218,19 @@
 <script src="video-text-designs.js?v=20261214-fonts"></script>
 <script src="video-cuts.js?v=20261224-page"></script>
 <script src="libs/composition/clock.js?v=2"></script>
-<script src="libs/composition/manifest.js?v=4"></script>
+<script src="libs/composition/motion.js?v=20270102"></script>
+<script src="libs/composition/manifest.js?v=20270102"></script>
 <script src="libs/composition/speech.js?v=1"></script>
-<script src="libs/composition/tree.js?v=2"></script>
-<script src="libs/composition/host.js?v=5"></script>
-<script src="libs/composition/from-hyperframes.js?v=2"></script><script src="scene-library.js?v=1"></script>
+<script src="libs/composition/tree.js?v=20270102"></script>
+<script src="libs/composition/host.js?v=20270102"></script>
+<script src="libs/composition/from-hyperframes.js?v=20270102"></script><script src="scene-library.js?v=20270102"></script>
 <script src="composition-commands.js?v=1"></script>
 <script src="compositions/examples.js?v=2"></script>
 <script src="video-project.js?v=20261224-page"></script>
-<script src="video-editor.js?v=20261226-doom"></script>
+<script src="video-editor.js?v=20270102"></script>
 <script src="video-check.js?v=1"></script>
 <script src="video-panels.js?v=20261220-scenes"></script>
+<script src="video-motion.js?v=20270102"></script>
 <script type="module">
 import * as Studio3D from './lib3d/studio3d.js';
 window.Doom3D = Studio3D;

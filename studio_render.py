@@ -24,8 +24,8 @@ from studio_video import VideoError
 
 ROOT = Path(__file__).resolve().parent
 MAX_WAITING = 8
-LIMIT = {'render': 3 * 3600, 'edit': 1800, 'check': 900, 'scene': 120, 'still': 180, 'stills': 600, 'catalog': 60, 'template': 60}
-SOURCES = ('libs/composition/manifest.js', 'video-pro.js', 'video-cuts.js', 'video-transitions.js', 'video-fx.js', 'video-project.js', 'video-text.js', 'video-text-designs.js', 'lib3d/studio3d.js')
+LIMIT = {'render': 3 * 3600, 'edit': 1800, 'check': 900, 'scene': 120, 'things': 180, 'change': 600, 'still': 180, 'stills': 600, 'catalog': 60, 'template': 60}
+SOURCES = ('libs/composition/motion.js', 'libs/composition/manifest.js', 'video-pro.js', 'video-cuts.js', 'video-transitions.js', 'video-fx.js', 'video-project.js', 'video-text.js', 'video-text-designs.js', 'lib3d/studio3d.js')
 _jobs: dict[str, dict[str, Any]] = {}
 _lock = threading.Lock()
 _turn = threading.Lock()
@@ -106,6 +106,29 @@ def scene(name: Any, base: str, token: str = '') -> dict[str, Any]:
         raise VideoError('Name a scene from the list of scenes.')
     with _turn:
         return _browse({'kind': 'scene', 'name': name, 'base': base, 'token': token})
+
+
+def _clip_id(clip: Any) -> str:
+    if clip in (None, ''):
+        return ''
+    if not isinstance(clip, str) or not re.fullmatch(r'[\w-]{1,40}', clip):
+        raise VideoError('Name the scene by the id of its clip.')
+    return clip
+
+
+def things(project: Any, clip: Any, at: Any, base: str, token: str = '') -> dict[str, Any]:
+    """What a scene shows at a moment (seconds into its clip) and what in it can be changed: things, colours, tables, words."""
+    at = None if at is None else video._num(at, 0, video.MAX_DURATION, 0, 'Time')
+    with _turn:
+        return _browse({'kind': 'things', 'project': _check(project), 'clip': _clip_id(clip), 'at': at, 'base': base, 'token': token})
+
+
+def change(project: Any, clip: Any, steps: Any, base: str, token: str = '') -> dict[str, Any]:
+    """Change a scene of a project by steps (see video-motion.js, run): {project, notes}."""
+    if not isinstance(steps, list) or not 1 <= len(steps) <= 50 or not all(isinstance(s, dict) and isinstance(s.get('op'), str) for s in steps):
+        raise VideoError('Send "steps": a list of 1 to 50 changes, each with an "op".')
+    with _turn:
+        return _browse({'kind': 'change', 'project': _check(project), 'clip': _clip_id(clip), 'steps': steps, 'base': base, 'token': token})
 
 
 def template(template_id: Any, texts: Any, shape: Any, base: str, token: str = '') -> dict[str, Any]:
@@ -235,7 +258,7 @@ START = """job => { window.out = null; window.step = { step: 'Getting ready', pr
     } };
   const V = window.DoomVideo;
   const tell = (step, k) => { const was = window.step.progress; window.step = { step, progress: k == null ? was : step.startsWith('Encoding') ? .9 + .1 * k : .9 * k }; };
-  (job.kind === 'still' ? V.still(job.project, job.at) : job.kind === 'stills' ? (async () => { const out = []; for (const t of job.at) out.push(await V.still(job.project, t)); return out; })() : job.kind === 'catalog' ? V.catalog() : job.kind === 'edit' ? V.edit(job.project, job.steps) : job.kind === 'check' ? V.check(job.project, (s, p) => tell(s, p)) : job.kind === 'scene' ? V.scene(job.name) : job.kind === 'template' ? Promise.resolve().then(() => V.template(job.id, job.opts)) : V.renderProject(job.project, tell, job.opts || {}))
+  (job.kind === 'still' ? V.still(job.project, job.at) : job.kind === 'stills' ? (async () => { const out = []; for (const t of job.at) out.push(await V.still(job.project, t)); return out; })() : job.kind === 'catalog' ? V.catalog() : job.kind === 'edit' ? V.edit(job.project, job.steps) : job.kind === 'check' ? V.check(job.project, (s, p) => tell(s, p)) : job.kind === 'scene' ? V.scene(job.name) : job.kind === 'things' ? V.sceneThings(job.project, job.clip, job.at ?? undefined) : job.kind === 'change' ? V.editScene(job.project, job.clip, job.steps) : job.kind === 'template' ? Promise.resolve().then(() => V.template(job.id, job.opts)) : V.renderProject(job.project, tell, job.opts || {}))
     .then(value => { window.out = { value }; }, e => { window.out = { error: String(e.message || e) }; }); }"""
 
 

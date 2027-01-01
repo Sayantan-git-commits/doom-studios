@@ -87,6 +87,7 @@
   if (window.gsap) { // the Studio, not the screen's refresh, moves GSAP's root timeline
     gsap.ticker.remove(gsap.updateRoot);
     gsap.ticker.lagSmoothing(0);
+    gsap.defaults({ lazy: false }); // else a tween's first values arrive after onUpdate has drawn the frame, and a jump shows the old picture
   }
 
   // ---- talking to the editor
@@ -116,6 +117,8 @@
     clock: C, playForward,
     wait: ms => new Promise(ok => later(ok, ms)),
     /** While the page is still being built: let the next timer go, without moving the film. */
+    /** A page that puts its elements in by itself says when they stand, before its scripts run. */
+    mark: () => stage?.mark(),
     ringNext: () => { const n = soonest(); return n ? ring(n.id) : null; },
     openPage,
   };
@@ -293,10 +296,45 @@
     return out;
   }
 
+  // ---- HTML drawn into a canvas (ctx.drawElementImage). Browsers have it only behind a switch, under changing rules, and draw it
+  // after the frame is done; so the Studio always uses its own: a picture of the element is made between two drawings, and the scene draws again when that picture has changed.
+  const shots = new Map(); // element -> {w, h, key, img}
+  {
+    CanvasRenderingContext2D.prototype.drawElementImage = function (el, x, y, w, h) { const r = shots.get(el) || {}; w ??= r.w || el.offsetWidth || this.canvas.width; h ??= r.h || el.offsetHeight || this.canvas.height; shots.set(el, { ...r, w, h }); if (r.img) this.drawImage(r.img, x, y, w, h); };
+    Object.defineProperty(HTMLCanvasElement.prototype, 'layoutSubtree', { configurable: true, get() { return this.hasAttribute('layoutsubtree'); }, set(v) { this.toggleAttribute('layoutsubtree', !!v); } });
+    const sizeOf = el => { const s = getComputedStyle(el), c = el.closest('canvas'); return { w: el.offsetWidth || parseFloat(s.width) || c?.width || ctx.width, h: el.offsetHeight || parseFloat(s.height) || c?.height || ctx.height }; };
+    // The same for a WebGL texture: it is filled as soon as the picture is there, also when the scene asks only once.
+    if (window.WebGL2RenderingContext) for (const G of [WebGLRenderingContext, WebGL2RenderingContext]) G.prototype.texElementImage2D = function (...a) {
+      const el = a.pop(), r = { ...sizeOf(el), ...shots.get(el) }, one = { gl: this, a, tex: this.getParameter(this.TEXTURE_BINDING_2D), flip: this.getParameter(this.UNPACK_FLIP_Y_WEBGL) };
+      r.fills = [...(r.fills || []).filter(f => f.tex !== one.tex), one]; shots.set(el, r); if (r.img) fill(one, r.img);
+    };
+    HTMLCanvasElement.prototype.requestPaint = function () { asking.add(this); later(paints, 0); };
+  }
+  const asking = new Set(), paints = () => { const now = [...asking]; asking.clear(); for (const c of now) try { c.onpaint?.(new Event('paint')); } catch (e) { report(e, 'running'); } }; // canvases that asked to be painted: done before the frame is taken
+  function fill({ gl, a, tex, flip }, img) { // see-through colours arrive multiplied, as the browser paints them
+    const was = [gl.getParameter(gl.TEXTURE_BINDING_2D), gl.getParameter(gl.UNPACK_FLIP_Y_WEBGL), gl.getParameter(gl.UNPACK_PREMULTIPLY_ALPHA_WEBGL)];
+    gl.bindTexture(gl.TEXTURE_2D, tex); gl.pixelStorei(gl.UNPACK_FLIP_Y_WEBGL, flip); gl.pixelStorei(gl.UNPACK_PREMULTIPLY_ALPHA_WEBGL, true); gl.texImage2D(...a, img);
+    gl.bindTexture(gl.TEXTURE_2D, was[0]); gl.pixelStorei(gl.UNPACK_FLIP_Y_WEBGL, was[1]); gl.pixelStorei(gl.UNPACK_PREMULTIPLY_ALPHA_WEBGL, was[2]);
+  }
+  async function snapshot(el, w, h) {
+    const copy = el.cloneNode(true), a = [el, ...el.querySelectorAll('*')], b = [copy, ...copy.querySelectorAll('*')];
+    a.forEach((e, i) => {
+      const c = b[i]; if (e instanceof HTMLCanvasElement) { const im = document.createElement('img'); for (const at of c.attributes) if (!/^(width|height)$/.test(at.name)) im.setAttribute(at.name, at.value); im.src = e.toDataURL(); c.replaceWith(im); return; }
+      if (e instanceof HTMLImageElement) { const d = held.get(e.currentSrc || e.src); if (d) { c.setAttribute('src', d); c.removeAttribute('srcset'); } } const st = c.getAttribute('style'); if (st && /url\(/.test(st)) c.setAttribute('style', swap(st));
+    });
+    let top = copy; for (let e = el.parentElement; e; e = e.parentElement) { const s = document.createElement(e instanceof HTMLCanvasElement ? 'div' : e.tagName); for (const at of e.attributes) if (!/^(width|height|hidden|layoutsubtree|data-(studio|source-line))$/.test(at.name)) s.setAttribute(at.name, at.value); s.style.setProperty('display', 'contents', 'important'); s.append(top); top = s; } // rules such as "#screen .row" still find their way
+    const svg = `<svg xmlns="${'http://www.w3.org/2000/svg'}" width="${w}" height="${h}"><style>${esc(pageCss() + '\n*,*::before,*::after{animation:none!important;transition:none!important}')}</style><foreignObject x="0" y="0" width="${w}" height="${h}">${new XMLSerializer().serializeToString(top)}</foreignObject></svg>`;
+    return svg.replace(/<!--[\s\S]*?-->/g, '').replace(/[\x00-\x08\x0b\x0c\x0e-\x1f]/g, '');
+  }
+  /** New pictures of the elements the scene draws into canvases. True when one has changed. */
+  async function takeShots() {
+    let changed = false; await Promise.all([...shots].map(async ([el, r]) => { const key = await snapshot(el, r.w, r.h); if (key === r.key) return; const img = new Image(); img.src = 'data:image/svg+xml;charset=utf-8,' + key.replace(/[%#\r\n\t]|[^\x20-\x7e]+/g, encodeURIComponent); try { await img.decode(); } catch (_) { return; } shots.set(el, { ...shots.get(el), key, img }); for (const f of r.fills || []) fill(f, img); changed = true; })); return changed;
+  }
+
   // ---- moving everything to time t
   // Undo an override before the next seek/update, including properties set only once in setup.
-  const restores = [];
-  function restore() { while (restores.length) restores.pop()(); }
+  const restores = []; let stage = null; // stage: what the person changed on the page and laid over it (stage.js)
+  function restore() { stage?.restore(); while (restores.length) restores.pop()(); }
   function applyOverrides() {
     for (const [id, o] of Object.entries(overrides)) {
       const r = objects.get(id); if (!r) continue;
@@ -352,7 +390,14 @@
     }));
   }
   async function seek(t) {
-    restore();
+    await moveTo(t); if (!shots.size || !await takeShots()) return;
+    await elsewhere(t); await moveTo(t); // with the new pictures
+  }
+  /** Another moment first: a scene may not draw twice for the same one. ctx.again: then come to it as after a jump, so that the frame is the same. */
+  async function elsewhere(t) { await moveTo(plays || t < .02 ? t + 1e-3 : t - .01); ctx.again = true; }
+  async function moveTo(t) {
+    if (window.DoomDrawn.takeMoved()) await elsewhere(t);
+    restore(); window.DoomDrawn.time(t);
     if (plays && t > T) await advance(t);
     T = t; ctx.time = t;
     moveAnimations();
@@ -361,10 +406,13 @@
     for (const m of mixers) m.setTime(t);
     for (const [u, fn] of uniforms) u.value = fn(t);
     if (comp.seek) await comp.seek(t, ctx);
+    ctx.again = false;
     const pending = [...frames.values()]; frames.clear();
     for (const cb of pending) cb(t * 1000);
     applyOverrides();
+    await stage?.apply(t);
     if (comp.render) await comp.render(ctx);
+    paints();
     await seekFootage(t);
     if (plays) settleAnimations();
     await Promise.all(pages.map(async q => {
@@ -402,6 +450,9 @@
   }
 
   let manifest = null;
+  const pictures = {}, lettering = new Set();
+  /** Fonts of changed texts and own layers. */
+  function loadFonts(list) { for (const [family, file, d] of list || []) if (!lettering.has(family + file)) { lettering.add(family + file); ctx.loadFont(family, file, d); } }
   async function init(msg) {
     manifest = msg.manifest;
     seed = manifest.seed; rnd = C.seeded(seed);
@@ -416,6 +467,11 @@
     if (manifest.capture === 'dom') await Promise.all(Object.values(assets).filter(a => !/^(video|audio)\//.test(a.type)).map(async a => held.set(a.url, await toData(new Blob([a.bytes], { type: a.type })))));
     openAssets();
     ctx = makeCtx(manifest, assets);
+    for (const [id, a] of Object.entries(msg.pictures || {})) { const b = new Blob([a.bytes], { type: a.type || 'image/png' }), url = pictures[id] = URL.createObjectURL(b); held.set(url, await toData(b)); }
+    stage = window.DoomStage({ width: ctx.width, height: ctx.height, duration: ctx.duration, canvas: ctx.canvas, url: id => pictures[id] || '' });
+    const skins = {}; for (const [id, url] of Object.entries(pictures)) { const im = skins[id] = new Image(); im.src = url; await im.decode().catch(() => 0); }
+    window.DoomDrawn.start({ width: ctx.width, height: ctx.height, duration: ctx.duration, seen: stage.seen, image: id => skins[id], nameOf: u => Object.keys(named).find(n => named[n] === u) || '' });
+    stage.set(msg.edit || null); loadFonts(msg.fonts); if ((msg.fonts || []).length && Object.keys(msg.edit?.parts || {}).some(r => r[0] === '^')) await Promise.all(waiting).catch(() => 0); // canvas words are drawn once: their font has to be there if (manifest.capture === 'dom') stage.mark();
     if (failure) throw Error(failure.message);
     const timeout = new Promise((_, no) => later(() => no(Error('The code never called DOOM.composition({...}).')), 15000));
     await Promise.race([built, timeout]);
@@ -427,6 +483,7 @@
     await openFootage();
     await Promise.all(waiting);
     if (manifest.capture === 'dom') await preparePage();
+    if (manifest.onlyLayers) for (const el of document.body.children) if (el !== ctx.canvas && el.tagName !== 'SCRIPT') { el.style.visibility = 'hidden'; el.setAttribute('data-doom-off', ''); } // a canvas scene shows its canvas and the person's layers, not its helper page
     await seek(0);
     glassy = /backdrop-?filter/i.test([manifest.source, manifest.css, manifest.html, ...Object.values(manifest.modules || {})].join(' '));
     if (glassy) { const s = document.createElement('style'); s.textContent = '*{pointer-events:auto!important}'; document.head.append(s); } // so that elementsFromPoint sees everything
@@ -469,9 +526,16 @@
     send({ type: 'words', req: msg.req, lines });
   }
 
+  /** The editor asks what is at a place (x, y), what there is, or about one thing (ref). */
+  async function findThings(msg) {
+    if (ctx.time !== msg.t) await seek(msg.t);
+    send({ type: 'looked', req: msg.req, found: !stage ? [] : msg.ref ? stage.one(msg.ref) : msg.x === undefined ? stage.list() : stage.pick(msg.x, msg.y) });
+  }
+
   async function update(msg) {
     restore();
     if (msg.overrides) overrides = msg.overrides;
+    if (msg.edit !== undefined) { stage.set(msg.edit); loadFonts(msg.fonts); await Promise.all(waiting); await document.fonts.ready; }
     let live = true;
     if (msg.params) {
       for (const key of Object.keys(ctx.params)) delete ctx.params[key];
@@ -490,6 +554,7 @@
       else if (msg.type === 'pose') await pose(msg);
       else if (msg.type === 'seek') { await seek(msg.t); send({ type: 'posed', req: msg.req }); }
       else if (msg.type === 'words') await words(msg);
+      else if (msg.type === 'look') await findThings(msg);
       else if (msg.type === 'update') await update(msg);
       else if (msg.type === 'dispose') { if (comp?.dispose) await comp.dispose(ctx); send({ type: 'disposed' }); }
     } catch (err) {

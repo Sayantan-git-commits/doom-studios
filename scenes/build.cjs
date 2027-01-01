@@ -11,7 +11,7 @@ const ROOT = path.resolve(__dirname, '..'), LIB = path.join(__dirname, 'library'
 const MIME = { html: 'text/html', js: 'text/javascript', mjs: 'text/javascript', css: 'text/css', json: 'application/json', png: 'image/png', jpg: 'image/jpeg', jpeg: 'image/jpeg', webp: 'image/webp', svg: 'image/svg+xml', ttf: 'font/ttf', woff2: 'font/woff2' };
 const only = process.argv.slice(2);
 
-const PAGE = `<!doctype html><meta charset="utf-8"><body><script src="/libs/composition/clock.js"></script><script src="/libs/composition/manifest.js"></script><script src="/libs/composition/host.js"></script>
+const PAGE = `<!doctype html><meta charset="utf-8"><body><script src="/libs/composition/clock.js"></script><script src="/libs/composition/motion.js"></script><script src="/libs/composition/manifest.js"></script><script src="/libs/composition/host.js"></script>
 <script src="/libs/composition/from-hyperframes.js"></script><script src="/scene-library.js"></script><script>
 let n = 0; const where = {};
 async function look(item) {

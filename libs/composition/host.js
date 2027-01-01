@@ -10,17 +10,26 @@
  */
 (function (root) {
   'use strict';
-  const M = root.DoomCompositionManifest, C = root.DoomClock;
+  const M = root.DoomCompositionManifest, C = root.DoomClock, E = root.DoomMotion;
   const INIT_LIMIT = 60000, FRAME_LIMIT = 30000;
   const runtimes = new Map();     // clip id -> runtime
   const listeners = new Set();
   const origin = () => root.location.origin;
 
   function buildKey(m, fps) {
-    return JSON.stringify([m.source, m.html || '', m.css || '', m.modules || 0, m.files || 0, m.deps, m.capture, m.width, m.height, m.seed, m.assets, m.duration, m.hasSpeaker, fps]);
+    return JSON.stringify([m.source, m.html || '', m.css || '', m.modules || 0, m.files || 0, m.deps, m.capture, m.width, m.height, m.seed, m.assets, m.duration, m.hasSpeaker, fps, E.codePart(m.edit)]);
   }
+  /** A clip ready to run: checked, and with what the host knows about it. */
+  function prepare(clip, { fps, canvas }, say) {
+    const m = M.clean(clip, { say, canvas }); m.fps = fps; m.hasSpeaker = !!clip.speaker; m.duration = clip.sourceDuration ?? clip.duration;
+    if (m.capture === 'canvas' && m.edit?.layers) { m.capture = 'dom'; m.onlyLayers = true; } // own layers lie on the page above the canvas
+    return m;
+  }
+  const liveEdit = e => e ? { parts: e.parts, layers: e.layers, texts: e.texts } : null;
+  const fontsOf = e => E.fonts(e).flatMap(f => (root.DoomFromHyperframes?.FONTS[f] || []).map(([file, weight, style]) => [f, file, { ...(weight ? { weight } : {}), ...(style ? { style } : {}) }]));
 
-  const srcdoc = m => M.page(m, origin());
+
+  const srcdoc = m => M.page(E.source(m), origin());
 
   async function fetchAssets(m, fetchFile) {
     const out = {}, transfer = [];
@@ -28,7 +37,8 @@
       const got = await fetchFile(id);
       out[name] = got; transfer.push(got.bytes);
     }
-    return { assets: out, transfer };
+    const pictures = {}; for (const id of E.pictures(m.edit)) { pictures[id] = await fetchFile(id); transfer.push(pictures[id].bytes); }
+    return { assets: out, pictures, transfer };
   }
 
   const defaultFetch = async id => {
@@ -39,8 +49,7 @@
 
   function make(clip, { fps, canvas, fetchFile = defaultFetch }) {
     const wrong = [];
-    const m = M.clean(clip, { say: w => wrong.push(w), canvas });
-    m.fps = fps; m.hasSpeaker=!!clip.speaker; m.duration = clip.sourceDuration ?? clip.duration;
+    const m = prepare(clip, { fps, canvas }, w => wrong.push(w));
     const r = { id: clip.id, key: buildKey(m, fps), manifest: m, status: 'loading', error: wrong.length ? { message: wrong.join(' '), where: 'manifest' } : null,
       parameters: [], objects: [], frame: null, latest: null, pending: new Map(), next: 1, queue: Promise.resolve(), want: null, busy: false };
     runtimes.set(clip.id, r);
@@ -54,9 +63,9 @@
       const limit = setTimeout(() => no(Error('The composition took too long to start.')), INIT_LIMIT);
       r.onLoaded = async () => {
         try {
-          const { assets, transfer } = await fetchAssets(m, fetchFile);
+          const { assets, pictures, transfer } = await fetchAssets(m, fetchFile);
           if (runtimes.get(r.id) !== r) return;
-          r.port.postMessage({ type: 'init', manifest: m, params: m.params, overrides: m.overrides || {}, assets }, transfer);
+          r.port.postMessage({ type: 'init', manifest: m, params: m.params, overrides: m.overrides || {}, edit: liveEdit(m.edit), fonts: fontsOf(m.edit), pictures, assets }, transfer);
         } catch (e) { clearTimeout(limit); no(e); }
       };
       r.onReady = d => {
@@ -94,7 +103,7 @@
       r.error = d.error;
       if (r.status === 'loading') r.onFatal(d.error);
       else { r.status = 'error'; tell(r); }
-    } else if (['frame','posed','updated','words','failed'].includes(d.type)) {
+    } else if (['frame','posed','updated','words','looked','failed'].includes(d.type)) {
       const p = r.pending.get(d.req);
       if (!p) { d.bitmap?.close?.(); return; }
       r.pending.delete(d.req);
@@ -117,11 +126,15 @@
   /** The runtime for a clip, made or remade when its code changed. Params and overrides go over live. */
   function get(clip, opts) {
     let r = runtimes.get(clip.id);
-    const wrong = [], m = M.clean(clip, { say: w => wrong.push(w), canvas: opts.canvas });
-    m.hasSpeaker=!!clip.speaker; m.duration=clip.sourceDuration ?? clip.duration;
+    const wrong = [], m = prepare(clip, opts, w => wrong.push(w));
     const key = buildKey(m, opts.fps);
-    if (r && (r.key !== key || !!wrong.length !== (r.error?.where === 'manifest'))) { dispose(clip.id); r = null; }
+    if (r && (r.key !== key || !!wrong.length !== (r.error?.where === 'manifest'))) { const old = r.latest?.bitmap; r.latest = null; dispose(clip.id); r = make(clip, opts); if (old) r.latest = { t: -1e9, bitmap: old }; } // the last picture stays until the scene has started again
     if (!r) r = make(clip, opts);
+    const edited = JSON.stringify(liveEdit(m.edit)); if (r.edited === undefined) r.edited = edited;
+    if (r.edited !== edited && !r.error) { // moves and layers go over without a new start
+      r.edited = edited; r.manifest.edit = m.edit; if (r.latest) r.latest.t = -1e9;
+      r.queue = r.queue.then(() => r.ready).then(() => ask(r, { type: 'update', edit: liveEdit(m.edit), fonts: fontsOf(m.edit) })).catch(e => { if (runtimes.get(r.id) !== r) return; r.status = 'error'; r.error ||= { message: e.message }; tell(r); });
+    }
     const live = JSON.stringify([m.params,m.overrides || {}]);
     if (r.sent === undefined) r.sent = live;
     if (r.sent !== live) {
@@ -201,6 +214,13 @@
     return job;
   }
 
+  /** What is on the page at time t: at a place ({x, y} in its pixels), one thing ({ref}), or everything. */
+  function look(clip, t, opts, at = {}) {
+    const r = get(clip, opts), job = r.queue.then(() => r.ready).then(() => { if (r.error) throw Error(describe(r.error)); return ask(r, { type: 'look', t, ...at }); }).then(d => d.found);
+    r.queue = job.catch(() => {});
+    return job;
+  }
+
   /** For the preview: the newest picture there is, and a request for time t if it is not that one. */
   function peek(clip, t, opts, redraw) {
     const r = get(clip, opts);
@@ -244,5 +264,5 @@
   }
   function tell(r) { for (const fn of listeners) try { fn(r.id); } catch (_) {} }
 
-  root.DoomCompositions = { get, frame, words, peek, dispose, prune, info, srcdoc, buildKey, onChange: fn => listeners.add(fn), mapTime: C.mapTime };
+  root.DoomCompositions = { get, frame, words, look, peek, dispose, prune, info, srcdoc, buildKey, onChange: fn => listeners.add(fn), mapTime: C.mapTime };
 })(window);
