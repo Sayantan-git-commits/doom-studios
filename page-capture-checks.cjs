@@ -30,6 +30,6 @@ for(const t of [1.5,.4,1]){const mine=await p.evaluate(async([c,t])=>{window.las
  console.log(`t=${t}: mean difference ${d.mean.toFixed(3)} of 255, ${d.far.toFixed(3)}% of pixels clearly different`);assert.ok(d.mean<1&&d.far<.5,'The page is not drawn as Chrome draws it.');}
 const again=await p.evaluate(async c=>{const a=(await shot(c,1.5)).toDataURL();await shot(c,.2);return a===(await shot(c,1.5)).toDataURL()},clip);assert.ok(again,'The same moment gave two pictures.');
 const speed=await p.evaluate(async c=>{const t=performance.now();for(let i=0;i<10;i++)await shot(c,i/30);return (performance.now()-t)/10},clip);console.log(`${speed.toFixed(0)} ms a frame`);
-const no=await p.evaluate(async c=>shot({...c,id:'v',html:'<video></video>',deps:[],source:'DOOM.composition({})'},0).then(()=>'',e=>e.message),clip);assert.match(no,/<video> cannot be drawn/);
+const no=await p.evaluate(async c=>shot({...c,id:'v',html:'<iframe></iframe>',deps:[],source:'DOOM.composition({})'},0).then(()=>'',e=>e.message),clip);assert.match(no,/<iframe> cannot be drawn/);
 await p.evaluate(id=>fetch('/api/video/delete',{method:'POST',headers:{Authorization:'Bearer '+localStorage.doom_auth_token},body:JSON.stringify({id})}),pic);
 await b.close();console.log('Page capture checks passed.');})().catch(e=>{console.error(e);process.exit(1)});

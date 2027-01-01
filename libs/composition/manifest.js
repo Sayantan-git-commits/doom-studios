@@ -11,7 +11,7 @@
     gsap: 'GSAP 3.15 as window.gsap; its root timeline is driven by the Studio clock',
   };
   const CAPTURE = ['canvas', 'dom'];
-  const LIMITS = { source: 400 * 1024, html: 200 * 1024, css: 100 * 1024, assets: 60, embedded: 2 * 1024 * 1024, side: [16, 3840], duration: [0.04, 900], params: 64 };
+  const LIMITS = { source: 400 * 1024, html: 200 * 1024, css: 100 * 1024, assets: 200, embedded: 16 * 1024 * 1024, side: [16, 3840], duration: [0.04, 900], params: 64 };
   const ID = /^[\w-]{1,40}$/;
   const validId = id => typeof id === 'string' && ID.test(id) && !Object.hasOwn(Object.prototype, id) && id !== 'prototype';
   const PARAM_TYPES = ['number', 'color', 'boolean', 'choice', 'text', 'vector3'];
@@ -124,14 +124,33 @@
     speech: 'Set speaker to the id of an audio clip made by speak_text (Kokoro). ctx.speech is null at rest or {shape,other,mix}. Mix the two shapes with weights 1-mix and mix. The animated-glb example uses assets.model = GLB media id and morph names viseme_A/E/O/U/MBP/FV/L/S/K or jawOpen.',
     nesting: 'children is an ordered list of composition clips. Each needs a unique sibling id, kind, source, start and duration. Time is relative to the parent after remapping. Child x and y are centre fractions, scale is relative to parent width. Later children draw above earlier ones. Maximum 4 levels and 24 layers per root. Remap uses [{t,v}] in seconds.',
     contract: 'source must call DOOM.composition({ setup(ctx), seek(t, ctx), render(ctx), update(params, ctx), dispose() }). setup may be async and runs once. seek gets the clip\'s own time in seconds and must set everything from t alone (never from the last frame). render draws the frame on ctx.canvas (Canvas 2D or WebGL); the canvas is the picture. html and css are there for fonts, layout and helpers. To make the page itself the picture, set capture: "dom".',
-    dom: 'capture: "dom" draws your html and css above ctx.canvas, so a page animated with GSAP, CSS or Web Animations becomes video. Pictures: <img src="asset:name"> and url("asset:name"). Studio fonts: ctx.loadFont, or @font-face with url("/fonts/File.ttf"). In code, DOOM.file("name") gives the address of an asset or of an entry in files, and modules can be imported by their name. Not drawn: <video>, <iframe>, shadow DOM and backdrop-filter (put footage on its own timeline clip).',
+    dom: 'capture: "dom" draws your html and css above ctx.canvas, so a page animated with GSAP, CSS or Web Animations becomes video. Pictures: <img src="asset:name"> and url("asset:name"). Studio fonts: ctx.loadFont, or @font-face with url("/fonts/File.ttf"). In code, DOOM.file("name") gives the address of an asset or of an entry in files, and modules can be imported by their name. <video> is moved frame by frame (video.doomTime sets its second; its sound goes on the timeline as an audio clip). Not drawn: an <iframe> of your own (render_html takes pages with iframes), and shadow DOM in Export in the browser of a hosted Studio.',
     ctx: 'ctx.canvas, ctx.width, ctx.height, ctx.fps, ctx.duration, ctx.params (resolved values), ctx.asset(name) -> {url, bytes, type}, ctx.random(key) (same number for the same key every time), ctx.mixer(three AnimationMixer) (driven with setTime), ctx.timeline(gsap timeline) (sought to t), ctx.uniform(uniform, t => value), ctx.ready(promise), ctx.registerParameter({id, label, type: number|color|boolean|choice|text|vector3, min, max, step, default, options}), ctx.registerObject({id, object, editable: {position, rotation, scale, visible, color}}), ctx.simulation({make, step, dt}) (fixed-step, seekable), ctx.loadFont(family, file) (a font from the Studio fonts, e.g. "Inter[opsz,wght].ttf", ready before the first frame).',
-    determinism: 'Inside a composition Date.now(), new Date(), performance.now() and requestAnimationFrame follow the Studio clock, and Math.random() is seeded once per load. Use ctx.random(key) for anything decided per frame. CSS animations and Web Animations are paused and set to t. setTimeout and setInterval are not driven by the clock: do not animate with them.',
+    determinism: 'Inside a composition Date.now(), new Date(), performance.now() and requestAnimationFrame follow the Studio clock, and Math.random() is seeded once per load. Use ctx.random(key) for anything decided per frame. CSS animations and Web Animations are paused and set to t. setTimeout and setInterval are not driven by the clock unless the code calls DOOM.playForward() first; then the page is played from its start, which is slower. Prefer seek(t).',
     sandbox: 'The code runs in a sandboxed frame with no network, no cookies and no access to the Studio page. It may load only three.js and GSAP from the Studio, the Studio components as "doom/components/<name>.js" (glass-orb, artistic-gradient, kinetic-type, kinetic-captions), and files you pass in "assets". Errors come back with the line number.',
     editing: 'Registered parameters show up in the inspector and change live without re-running setup when update() handles them. Registered objects can be moved, turned, scaled, hidden or recoloured from the project ("overrides"); those human changes win over the code and survive when the source is replaced.',
   };
 
-  const api = { validId, SCHEMA, DEPS, LIMITS, clean, cleanParameter, cleanOverrides, resolveParams, GUIDE };
+  /** The document of a composition's sandboxed frame. o: the Studio's address. */
+  function page(m, o) {
+    const lib = `${o}/libs`;
+    const csp = [`base-uri 'none'`, `form-action 'none'`, `default-src 'none'`, `script-src ${lib}/ ${o}/lib3d/ 'unsafe-inline' data:`, `style-src 'unsafe-inline'`, `img-src data: blob:`,
+      `font-src data: blob: ${o}/fonts/ ${lib}/`, `connect-src blob: data: ${o}/fonts/`, `media-src blob: data:`, `worker-src blob:`].join('; ');
+    const map = { imports: { 'doom/model': o+'/lib3d/model-file.js', 'doom/components/': `${lib}/composition/components/`, three: `${o}/lib3d/vendor/three/build/three.module.js`, 'three/addons/': `${o}/lib3d/vendor/three/examples/jsm/` } };
+    for (const [name, code] of Object.entries(m.modules || {})) map.imports[name] = 'data:text/javascript;charset=utf-8,' + encodeURIComponent(code);
+    const deps = m.deps.includes('gsap') ? `<script src="${lib}/composition/vendor/gsap.min.js"></script>\n` : '';
+    const top = `<!doctype html>\n<html data-studio="${o}" data-source-line="@@LINE@@"><head><meta charset="utf-8">\n`
+      + `<meta http-equiv="Content-Security-Policy" content="${csp}">\n`
+      + `<script type="importmap">${JSON.stringify(map).replace(/</g, '\\u003c')}</script>\n`
+      + `<style>html,body{margin:0;width:${m.width}px;height:${m.height}px;overflow:hidden;background:transparent}</style>\n`
+      + (m.css ? `<style>${m.css.replace(/<\/style/gi, '<\\/style')}</style>\n` : '')
+      + `<script src="${lib}/composition/clock.js"></script>\n<script src="${lib}/composition/manifest.js"></script>\n${deps}`
+      + `<script src="${lib}/composition/sandbox.js"></script>\n</head><body>${m.html || ''}\n<script type="module">\n`;
+    const line = top.split('\n').length - 1;
+    return top.replace('@@LINE@@', String(line)) + m.source.replace(/<\/script/gi, '<\\/script') + '\n</script></body></html>';
+  }
+
+  const api = { page, validId, SCHEMA, DEPS, LIMITS, clean, cleanParameter, cleanOverrides, resolveParams, GUIDE };
   if (typeof module === 'object' && module.exports) module.exports = api;
   else root.DoomCompositionManifest = api;
 })(typeof globalThis !== 'undefined' ? globalThis : this);

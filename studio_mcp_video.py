@@ -4,8 +4,8 @@ STUDIO_URL   address of a running Studio (default http://127.0.0.1:8770)
 STUDIO_TOKEN sign-in token, only when that Studio asks for one; it is read when needed and never stored or shown
 """
 import base64
-import shutil
-import subprocess
+import hashlib
+import io
 import json
 import os
 import re
@@ -17,8 +17,10 @@ from urllib.parse import quote, urlparse
 from mcp.server.mcpserver import Image
 from mcp.server.mcpserver.exceptions import ToolError
 
+import studio_html
 import studio_paths
 
+_sent: dict[tuple[str, str], str] = {}  # (Studio, checksum) -> media id
 KINDS = {'transitions': 'trans', 'entrances': 'enter or exit', 'loops': 'move', 'camera': 'camera', 'text': 'tin or tout', 'looks': 'look', 'masks': 'mask'}
 FILES = {'.glb', '.mp4', '.mov', '.webm', '.mkv', '.m4v', '.mp3', '.wav', '.m4a', '.aac', '.ogg', '.flac', '.png', '.jpg', '.jpeg', '.webp', '.gif'}
 INSTRUCTIONS = (
@@ -26,7 +28,8 @@ INSTRUCTIONS = (
     'use_music, make_music and speak_text, choose effects with find_video_effects, and write one project of clips. Cut it with edit_video, '
     'look at several moments with preview_video, then render_video and video_render_status. '
     'For your own moving 3D scenes, characters or motion graphics, put a clip of kind "composition" with your own three.js, GSAP or canvas '
-    'code in the project: video_guide explains the contract and composition_example shows working code. ')
+    'code in the project: video_guide explains the contract and composition_example shows working code. '
+    'To turn a web page or your own HTML straight into an MP4, use preview_html, check_html and render_html. ')
 
 
 class _Stay(urllib.request.HTTPRedirectHandler):
@@ -48,11 +51,39 @@ def studio_url() -> str:
     return url
 
 
+def _draw(path: str, body: dict):
+    """Everything that draws a film happens on this computer. For a Studio here its server does it; for a hosted one this process
+    opens the hosted editor in the Chrome of this computer, so the server is never asked to draw."""
+    import studio_render as draw
+    base, token, p = studio_url(), os.environ.get('STUDIO_TOKEN', ''), body.get('project')
+    try:
+        if path == '/render':
+            return draw.start(p, base, token, '', body.get('size') or 'as-made', body.get('speed') or 'normal')
+        if path == '/still':
+            return draw.still(p, body['at'], base, token)
+        if path == '/stills':
+            return {'pictures': [base64.b64encode(x).decode() for x in draw.stills(p, body['at'], base, token)]}
+        if path == '/check':
+            return draw.check(p, base, token)
+        if path == '/scene':
+            return draw.scene(body['name'], base, token)
+        if path == '/edit':
+            return draw.edit(p, body['steps'], base, token)
+        return draw.template(body['template'], body.get('texts'), body.get('shape'), base, token)
+    except draw.VideoError as exc:
+        raise ToolError(str(exc)) from None
+
+
+DRAWN = {'/render', '/still', '/stills', '/check', '/scene', '/edit', '/template'}
+
+
 def call(path: str, body=None, data=None, timeout: int = 600, prefix: str = '/api/video'):
     """One request to the Studio's API (the video part unless prefix says otherwise): JSON comes back as data, a file as bytes."""
     base = studio_url()
     headers = {'Content-Type': 'application/json'} if data is None else {'Content-Type': 'application/octet-stream', 'Content-Length': str(data[1])}
     here = urlparse(base).hostname in ('127.0.0.1', 'localhost', '::1')
+    if not here and prefix == '/api/video' and path in DRAWN:
+        return _draw(path, body)
     token = os.environ.get('STUDIO_TOKEN') or (studio_paths.agent_key() if here else '')
     if token:
         headers['Authorization'] = 'Bearer ' + token
@@ -159,42 +190,59 @@ def register(server) -> None:
         with path.open('rb') as fh:
             return _short(call('/upload?name=' + quote(path.name), data=(fh, path.stat().st_size)))
 
+    def html_film(html: str, folder: str, seconds: float, width: int, height: int, fps: int, name: str) -> tuple[dict, list[str]]:
+        if fps not in (24, 25, 30, 50, 60):
+            raise ToolError('fps is 24, 25, 30, 50 or 60.')
+        known: set[str] | None = None
+
+        def upload(file: str, data: bytes) -> str:
+            nonlocal known
+            key = (studio_url(), hashlib.sha256(data).hexdigest())
+            if key in _sent and known is None:
+                known = {m['id'] for m in call('/media')['media']}
+            if key not in _sent or _sent[key] not in known:  # the same picture is not sent again for every preview
+                _sent[key] = call('/upload?name=' + quote(file), data=(io.BytesIO(data), len(data)))['id']
+                if known is not None:
+                    known.add(_sent[key])
+            return _sent[key]
+        try:
+            return studio_html.Project(html, folder).convert(upload, name, seconds, width, height, fps)
+        except studio_html.HtmlError as exc:
+            raise ToolError(str(exc)) from None
+
     @server.tool()
-    def import_hyperframes(folder: str, name: str = '', size: str = 'as-made', speed: str = 'normal') -> dict:
-        """Play a HyperFrames project (a folder with index.html) in the Studio and start making its MP4. Its pictures and sounds go into the media library.
-        Ask video_render_status with the id. The finished film can be opened again in the editor and changed. Only use folders the user asked you to use."""
-        node = shutil.which('node')
-        if not node:
-            raise ToolError('Reading a HyperFrames project needs Node.js on this computer.')
-        base = Path(folder).expanduser().resolve()
-        files: dict[str, str | None] = {}
-        for path in sorted(base.rglob('*')):
-            at = path.relative_to(base).as_posix()
-            if not path.is_file() or path.is_symlink() or any(p.startswith('.') or p == 'node_modules' for p in at.split('/')):
-                continue
-            files[at] = path.read_text(encoding='utf-8') if path.suffix.lower() in ('.html', '.js', '.mjs', '.css') and path.stat().st_size < 3_000_000 else None
-        if 'index.html' not in files:
-            raise ToolError('There is no index.html in that folder.')
-        script = "const H=require('./libs/composition/from-hyperframes.js');let s='';process.stdin.on('data',d=>s+=d).on('end',()=>{const q=JSON.parse(s);let r;try{r=H[q.do](q.files,q.with)}catch(e){r={error:e.message}}process.stdout.write(JSON.stringify(r))})"
+    def render_html(html: str = '', folder: str = '', seconds: float = 0, width: int = 0, height: int = 0, fps: int = 30,
+                    size: str = 'as-made', speed: str = 'normal', name: str = '') -> dict:
+        """HTML straight to an MP4. Chrome draws every frame of the page, so CSS, GSAP, three.js, canvas, SVG, Lottie, <video> and glass blur look as in the browser.
+        Ask video_render_status with the id for the finished file. preview_html shows moments first; check_html finds mistakes.
 
-        def ask(do: str, **more) -> dict:
-            done = subprocess.run([node, '-e', script], input=json.dumps({'do': do, 'files': files, 'with': more}), text=True, encoding='utf-8',
-                                  capture_output=True, cwd=studio_paths.ROOT, timeout=60)
-            got = json.loads(done.stdout) if done.returncode == 0 and done.stdout else {'error': 'The project could not be read.'}
-            if 'error' in got:
-                raise ToolError(got['error'])
-            return got
-
-        want = ask('needs')
-        mime = {'.ttf': 'font/ttf', '.otf': 'font/otf', '.woff': 'font/woff', '.woff2': 'font/woff2', '.svg': 'image/svg+xml'}
-        data = {p: f"data:{mime[Path(p).suffix.lower()]};base64,{base64.b64encode((base / p).read_bytes()).decode()}" for p in want['data']}
-        media = {}
-        for p in want['media']:
-            with (base / p).open('rb') as fh:
-                media[p] = call('/upload?name=' + quote(Path(p).name), data=(fh, (base / p).stat().st_size))['id']
-        project = ask('convert', media=media, data=data, name=name or base.name)
-        notes = project.pop('notes', [])
+        Give html (the whole page as text), or folder (a folder with index.html and its files), or both: html as the page, folder for its files.
+        Any page works: then give seconds, and width and height (1920 x 1080 without them).
+        A page may say these itself, on its root: data-composition-id="main" data-duration="12" data-width="1080" data-height="1920", with one paused timeline in
+        window.__timelines["main"]. Elements with data-start and data-duration show only then. data-composition-src="scenes/a.html" mounts another file as a scene.
+        <audio data-start data-duration data-volume data-fade-in data-fade-out loop> is mixed in, with its data-fx-chain (EQ, compressor, limiter, gate, delay, reverb, chorus and more); so is a <video data-has-audio="true">.
+        Everything runs on the film's clock: GSAP, CSS animations and transitions, Web Animations, requestAnimationFrame(t), setTimeout, setInterval, and the event "hf-seek" (detail.time).
+        Prefer a timeline to timers: a page with setTimeout, setInterval or requestAnimationFrame is drawn by one browser, so it takes longer.
+        <iframe> shows a file of the folder or its srcdoc, moving; a page on the web (https) comes in as a still picture.
+        gsap and three are here; other libraries and fonts load from jsdelivr, unpkg, cdnjs and Google Fonts, or from the folder.
+        size: as-made, draft (half size, quick) or 4k. speed: fast, normal or best. Only use folders the user asked you to use."""
+        project, notes = html_film(html, folder, seconds, width, height, fps, name)
         return {**call('/render', {'project': project, 'size': size, 'speed': speed}), 'notes': notes, 'canvas': project['canvas'], 'seconds': project['clips'][0]['duration']}
+
+    @server.tool(structured_output=False)
+    def preview_html(moments: list[float], html: str = '', folder: str = '', seconds: float = 0, width: int = 0, height: int = 0) -> list:
+        """See up to 6 moments (seconds) of a page exactly as render_html will draw them. The same html, folder, seconds, width and height as there."""
+        if not 1 <= len(moments) <= 6:
+            raise ToolError('Give 1 to 6 moments.')
+        project, notes = html_film(html, folder, seconds, width, height, 30, '')
+        pictures = call('/stills', {'project': project, 'at': moments})['pictures']
+        return ([' '.join(notes)] if notes else []) + [part for at, p in zip(moments, pictures) for part in (f'At {at:g} s:', Image(data=base64.b64decode(p), format='jpeg'))]
+
+    @server.tool()
+    def check_html(html: str = '', folder: str = '', seconds: float = 0, width: int = 0, height: int = 0) -> dict:
+        """Watch a whole page before rendering it: words off the picture, too small or too short to read, empty or frozen pictures, code that fails."""
+        project, notes = html_film(html, folder, seconds, width, height, 30, '')
+        return {**call('/check', {'project': project}), 'notes': notes}
 
     @server.tool()
     def search_music(words: str, sound_effects: bool = False) -> dict:
@@ -351,7 +399,14 @@ def register(server) -> None:
     @server.tool()
     def video_render_status(render_id: str, save_as: str = '') -> dict:
         """How far a render is. When it is done, save_as (a new .mp4 path) also copies the film there. `credits` must be posted with the video."""
-        got = call('/render/status?id=' + quote(render_id))
+        if urlparse(studio_url()).hostname in ('127.0.0.1', 'localhost', '::1'):
+            got = call('/render/status?id=' + quote(render_id))
+        else:
+            import studio_render
+            try:
+                got = studio_render.status(render_id)
+            except studio_render.VideoError as exc:
+                raise ToolError(str(exc)) from None
         if got.get('status') == 'done':
             if save_as:
                 to = Path(save_as).expanduser()

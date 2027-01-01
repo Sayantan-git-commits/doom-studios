@@ -26,8 +26,54 @@
   window.Date = StudioDate;
   try { Object.defineProperty(performance, 'now', { value: () => T * 1000, configurable: true }); } catch (_) {}
   const frames = new Map(); let frameId = 0;
+  const screenFrame = window.requestAnimationFrame.bind(window);
+  const later = window.setTimeout.bind(window), every = window.setInterval.bind(window), forget = window.clearTimeout.bind(window);
   window.requestAnimationFrame = cb => { frames.set(++frameId, cb); return frameId; };
   window.cancelAnimationFrame = id => { frames.delete(id); };
+  // Timers of a page that asked for it (DOOM.playForward): they ring when the film reaches their moment. Such a page cannot jump
+  // back, so the editor loads it again for an earlier time, and a jump ahead plays every frame between.
+  let plays = false, timerId = 1e9;
+  const timers = new Map(), births = new WeakMap();
+  function playForward() {
+    if (plays) return; plays = true;
+    const add = (f, ms, a, again) => { if (typeof f !== 'function') return 0; const d = Math.max(again ? .004 : 0, (+ms || 0) / 1000); timers.set(++timerId, { at: T + d, f, a, every: again ? d : 0 }); return timerId; };
+    window.setTimeout = (f, ms, ...a) => add(f, ms, a, false); window.setInterval = (f, ms, ...a) => add(f, ms, a, true);
+    window.clearTimeout = window.clearInterval = id => { if (!timers.delete(id)) forget(id); };
+  }
+  const soonest = () => { let best = null; for (const [id, q] of timers) if (!best || q.at < best.at - 1e-9) best = { id, at: q.at }; return best; };
+  async function ring(id) {
+    const q = timers.get(id); if (!q) return;
+    if (q.every) q.at += q.every; else timers.delete(id);
+    q.f(...q.a); await settle();
+  }
+  /** Everything that waits on a promise gets its turn. */
+  const settle = () => new Promise(ok => { const c = new MessageChannel(); c.port1.onmessage = () => { c.port1.close(); ok(); }; c.port2.postMessage(0); });
+  /** The browser's next own frame, where it tells the page that a movement has ended. It may not come for a page that is out of sight. */
+  const screen = ms => new Promise(ok => { const limit = later(ok, ms); screenFrame(() => { forget(limit); later(ok, 0); }); });
+  const settleAnimations = () => { for (const a of document.getAnimations()) if (!births.has(a)) { births.set(a, T); a.pause(); } };
+  /** From the last moment shown to t: every timer at its time, and the frames between. */
+  async function advance(t) {
+    const fps = ctx?.fps || 30;
+    for (let guard = 0; ; guard++) {
+      if (guard > 500000) throw Error('The timers of this page never come to rest.');
+      const frame = Math.floor(T * fps + 1e-6) / fps + 1 / fps, next = soonest();
+      if (next && next.at <= Math.min(frame, t) + 1e-9) { T = Math.max(T, next.at); window.gsap?.updateRoot(T); await ring(next.id); settleAnimations(); continue; }
+      if (frame >= t - 1e-6) return;
+      T = frame; window.gsap?.updateRoot(T); if (moveAnimations()) await screen(60);
+      const due = [...frames.values()]; frames.clear(); for (const cb of due) cb(T * 1000);
+      await settle(); settleAnimations();
+    }
+  }
+  function moveAnimations() {
+    let ended = false;
+    for (const a of document.getAnimations()) {
+      if (plays && a.playState === 'finished') continue;
+      const at = (T - (births.get(a) || 0)) * 1000, end = plays && a.effect ? a.effect.getComputedTiming().endTime : Infinity;
+      if (at >= end) { a.finish(); ended = true; } // the page hears animationend or transitionend
+      else { a.pause(); a.currentTime = at; }
+    }
+    return ended;
+  }
   let rnd = C.seeded(1);
   Math.random = () => rnd();
   // WebGL must keep its picture until it is copied out, whatever the code asked for.
@@ -36,6 +82,8 @@
     if (/^(webgl2?|experimental-webgl)$/.test(type)) options = { ...options, preserveDrawingBuffer: true };
     return getContext.call(this, type, options);
   };
+  // Footage in a page stands still and is moved frame by frame, whatever the page asks for.
+  HTMLMediaElement.prototype.play = function () { return Promise.resolve(); };
   if (window.gsap) { // the Studio, not the screen's refresh, moves GSAP's root timeline
     gsap.ticker.remove(gsap.updateRoot);
     gsap.ticker.lagSmoothing(0);
@@ -65,7 +113,11 @@
       if (!def || typeof def !== 'object') throw Error('DOOM.composition needs an object with setup, seek and render.');
       comp = def; defined();
     },
-    clock: C,
+    clock: C, playForward,
+    wait: ms => new Promise(ok => later(ok, ms)),
+    /** While the page is still being built: let the next timer go, without moving the film. */
+    ringNext: () => { const n = soonest(); return n ? ring(n.id) : null; },
+    openPage,
   };
 
   function makeCtx(m, assets) {
@@ -135,7 +187,7 @@
     }
   }
   async function preparePage() {
-    const bad = document.body.querySelector('video,iframe,object,embed');
+    const bad = document.body.querySelector('iframe:not([data-doom-page]),object,embed');
     if (bad) throw Error(`A <${bad.tagName.toLowerCase()}> cannot be drawn from a page. Put footage on the timeline as its own clip.`);
     for (const f of [...document.styleSheets].flatMap(s => [...s.cssRules])) if (f.type === CSSRule.FONT_FACE_RULE)
       for (const [, , u] of f.cssText.matchAll(/url\(\s*(["']?)([^"')]+)\1\s*\)/g)) { const at = new URL(u, fonts).href; if (at.startsWith(fonts)) await hold(at); }
@@ -168,19 +220,60 @@
     }
     return rules;
   }
+  const footage = document.createElement('canvas');
+  function stillOf(v) { footage.width = v.videoWidth; footage.height = v.videoHeight; footage.getContext('2d').drawImage(v, 0, 0); return footage.toDataURL('image/jpeg', .95); }
   const esc = s => s.replace(/&/g, '&amp;').replace(/</g, '&lt;');
   const out = document.createElement('canvas');
+  let glassy = false;
+  const look = s => s.backdropFilter && s.backdropFilter !== 'none';
+  /** Glass: a copied page has no backdrop-filter. So what lies behind each pane is drawn first, filtered, and put in as its lowest background. */
   async function picturePage() {
+    if (!glassy) return paint();
+    const panes = new Map(), w = ctx.width, h = ctx.height;
+    for (const el of document.querySelectorAll('body *')) {
+      const style = getComputedStyle(el); if (!look(style) || style.visibility === 'hidden' || el.closest('[data-doom-off]')) continue;
+      const r = el.getBoundingClientRect(); if (r.width < 1 || r.height < 1 || r.right <= 0 || r.bottom <= 0 || r.left >= w || r.top >= h) continue;
+      const above = new Set([el]);
+      for (const e of document.querySelectorAll('body *')) { // what is painted over the pane is not behind it: asked at the middle of where the two meet
+        if (e === el || e.contains(el) || el.contains(e)) continue;
+        const q = e.getBoundingClientRect(), x0 = Math.max(q.left, r.left, 0), x1 = Math.min(q.right, r.right, w), y0 = Math.max(q.top, r.top, 0), y1 = Math.min(q.bottom, r.bottom, h); if (x1 - x0 < .5 || y1 - y0 < .5) continue;
+        const stack = document.elementsFromPoint((x0 + x1) / 2, (y0 + y1) / 2), i = stack.indexOf(e), j = stack.indexOf(el); if (i >= 0 && i < j) above.add(e);
+      }
+      const behind = await paint(above, panes), W = Math.ceil(r.width), H = Math.ceil(r.height), pane = document.createElement('canvas'), wide = document.createElement('canvas');
+      pane.width = W; pane.height = H; wide.width = W * 3; wide.height = H * 3;
+      const cut = document.createElement('canvas'); cut.width = W; cut.height = H; cut.getContext('2d').drawImage(behind, -r.left, -r.top);
+      const g = wide.getContext('2d'); // the browser mirrors the picture at the edges of the pane before it blurs
+      for (const i of [-1, 0, 1]) for (const j of [-1, 0, 1]) { g.setTransform(i ? -1 : 1, 0, 0, j ? -1 : 1, W * (i + 1) + (i ? W : 0), H * (j + 1) + (j ? H : 0)); g.drawImage(cut, 0, 0); }
+      const q = pane.getContext('2d'), size = el.offsetWidth ? r.width / el.offsetWidth : 1;
+      q.filter = style.backdropFilter.replace(/blur\(([\d.]+)px\)/g, (all, n) => `blur(${n * size}px)`); q.drawImage(wide, -W, -H);
+      panes.set(el, pane.toDataURL());
+    }
+    return paint(null, panes);
+  }
+  async function paint(hide = null, panes = null) {
     const w = ctx.width, h = ctx.height, body = document.body.cloneNode(true), pairs = new Map(), a = document.body.querySelectorAll('*'), b = body.querySelectorAll('*');
     a.forEach((el, i) => pairs.set(el, b[i])); pairs.set(document.body, body);
     let rules = bakeAnimations(pairs);
     for (const [el, copy] of pairs) {
       if (el === ctx.canvas || el.tagName === 'SCRIPT' || el.tagName === 'STYLE' || el.hasAttribute('data-doom-off')) { copy.remove(); continue; }
-      if (el instanceof HTMLCanvasElement) {
+      if (el instanceof HTMLCanvasElement || el instanceof HTMLVideoElement) {
         if (el.closest('[data-doom-off]')) continue;
+        if (el instanceof HTMLVideoElement && el.readyState < 2) { copy.remove(); continue; }
         const img = document.createElement('img'); for (const at of copy.attributes) if (!/^(width|height)$/.test(at.name)) img.setAttribute(at.name, at.value);
         if (!img.style.width) { const s = getComputedStyle(el); img.style.width = s.width; img.style.height = s.height; }
-        img.src = el.toDataURL(); copy.replaceWith(img); continue;
+        if (el instanceof HTMLVideoElement) { const s = getComputedStyle(el); img.style.objectFit = s.objectFit; img.style.objectPosition = s.objectPosition; }
+        img.src = el instanceof HTMLVideoElement ? stillOf(el) : el.toDataURL(); copy.replaceWith(img); continue;
+      }
+      if (hide?.has(el)) copy.style.setProperty('opacity', '0', 'important');
+      if (panes?.has(el)) {
+        const s = getComputedStyle(el), own = s.backgroundImage === 'none' ? [] : [s], list = (k, last) => [...own.map(o => o[k]), last, last].join(', ');
+        const layers = [...own.map(o => swap(o.backgroundImage)), `linear-gradient(${s.backgroundColor}, ${s.backgroundColor})`, `url("${panes.get(el)}")`];
+        for (const [k, v] of Object.entries({ 'background-image': layers.join(', '), 'background-size': list('backgroundSize', '100% 100%'), 'background-position': list('backgroundPosition', '0 0'), 'background-repeat': list('backgroundRepeat', 'no-repeat'),
+          'background-origin': list('backgroundOrigin', 'border-box'), 'background-clip': list('backgroundClip', 'border-box'), 'background-color': 'transparent' })) copy.style.setProperty(k, v, 'important');
+      }
+      if (el instanceof HTMLIFrameElement) {
+        const img = document.createElement('img'), q = pages.find(x => x.el === el), s = getComputedStyle(el); for (const at of copy.attributes) if (!/^(srcdoc|src)$/.test(at.name)) img.setAttribute(at.name, at.value);
+        img.style.width = s.width; img.style.height = s.height; img.style.border = s.border; img.style.boxSizing = s.boxSizing; if (q?.picture) img.src = q.picture; copy.replaceWith(img); continue;
       }
       if (el instanceof HTMLImageElement) { const d = held.get(el.currentSrc || el.src); if (d) { copy.setAttribute('src', d); copy.removeAttribute('srcset'); } }
       else if (el.namespaceURI !== XHTML) for (const k of ['href', 'xlink:href']) { const d = held.get(el.getAttribute(k)); if (d) copy.setAttribute(k, d); }
@@ -232,10 +325,37 @@
       if (o.color && e.color) { const mats = [].concat(obj.material || []); for (const mat of mats) mat.color?.set?.(o.color); if (obj.style) obj.style.color = o.color; }
     }
   }
+  /** Wait for a video; the events say when to look, the timer looks in case an event came and went. */
+  const until = (v, ok, ms) => new Promise((go, no) => {
+    const on = ['loadeddata', 'canplay', 'seeked', 'error']; let look, limit;
+    const end = e => { forget(look); forget(limit); on.forEach(x => v.removeEventListener(x, check)); e ? no(Error(e)) : go(); };
+    const check = () => { if (v.error) end('A video in the page could not be read.'); else if (ok()) end(); };
+    on.forEach(x => v.addEventListener(x, check)); look = every(check, 20); limit = later(() => end('A video in the page did not answer in time.'), ms); check();
+  });
+  async function openFootage() {
+    for (const v of document.querySelectorAll('video')) { v.autoplay = false; v.pause(); v.muted = true; v.preload = 'auto'; }
+    await Promise.all([...document.querySelectorAll('video')].filter(v => v.currentSrc || v.src || v.querySelector('source')).map(v => until(v, () => v.readyState >= 2, 30000)));
+  }
+  /** Every video on the page to its own time: the page's, unless the code set video.doomTime. */
+  async function seekFootage(t) {
+    await Promise.all([...document.querySelectorAll('video')].map(async v => {
+      if (v.readyState < 1 || v.closest('[data-doom-off]')) return;
+      let want = Math.max(0, v.doomTime ?? t); if (v.loop && v.duration) want %= v.duration;
+      want = Math.min(want + .001, Math.max(0, v.duration - .001));
+      if (Math.abs(v.currentTime - want) <= .0005 && !posing) return until(v, () => !v.seeking && v.readyState >= 2, 15000);
+      // For a photograph "seeked" is too early: the new picture still has to reach the screen, and the browser says when it has.
+      const box = posing && v.getBoundingClientRect(), seen = box && box.width > 0 && box.height > 0 && getComputedStyle(v).visibility !== 'hidden';
+      const shown = seen && new Promise(ok => { const limit = later(ok, 500); v.requestVideoFrameCallback(() => { forget(limit); ok(); }); });
+      v.currentTime = want;
+      await until(v, () => !v.seeking && v.readyState >= 2, 15000);
+      await shown;
+    }));
+  }
   async function seek(t) {
     restore();
+    if (plays && t > T) await advance(t);
     T = t; ctx.time = t;
-    for (const a of document.getAnimations()) { a.pause(); a.currentTime = t * 1000; }
+    moveAnimations();
     if (window.gsap) gsap.updateRoot(t);
     for (const tl of timelines) tl.seek(t, false);
     for (const m of mixers) m.setTime(t);
@@ -245,6 +365,40 @@
     for (const cb of pending) cb(t * 1000);
     applyOverrides();
     if (comp.render) await comp.render(ctx);
+    await seekFootage(t);
+    if (plays) settleAnimations();
+    await Promise.all(pages.map(async q => {
+      const b = q.el.getBoundingClientRect(), seen = b.width > 0 && b.height > 0 && b.right > 0 && b.bottom > 0 && b.left < innerWidth && b.top < innerHeight && !q.el.closest('[data-doom-off]') && getComputedStyle(q.el).visibility !== 'hidden';
+      if (!seen && !plays) return; // out of sight there is nothing to draw
+      const d = await q.ask({ type: seen ? mode : 'seek', t: Math.max(0, q.el.doomTime ?? t), speech: null });
+      if (d.bitmap) { footage.width = d.bitmap.width; footage.height = d.bitmap.height; footage.getContext('2d').drawImage(d.bitmap, 0, 0); d.bitmap.close(); q.picture = footage.toDataURL(); }
+    }));
+  }
+
+  // ---- a page inside the page (<iframe>): its own composition, on the same clock
+  const pages = []; let mode = 'seek';
+  async function openPage(el, m) {
+    const M = window.DoomCompositionManifest, wrong = [], files = manifest.files || {}, given = {};
+    const child = M.clean({ ...m, width: el.clientWidth || 300, height: el.clientHeight || 150, files: Object.fromEntries(m.fileNames.map(n => [n, files[n]])) }, { say: w => wrong.push(w) });
+    if (wrong.length) throw Error('The page in an <iframe>: ' + wrong.join(' '));
+    for (const n of m.assetNames) { const a = ctx.asset(n); given[n] = { bytes: a.bytes, type: a.type, name: a.name }; }
+    Object.assign(child, { fps: ctx.fps, duration: ctx.duration });
+    const port = await new Promise((ok, no) => {
+      const limit = later(() => no(Error('The page in an <iframe> did not start.')), 30000);
+      window.addEventListener('message', function on(e) { if (e.data?.type !== 'composition-port' || e.source !== el.contentWindow) return; window.removeEventListener('message', on); forget(limit); ok(e.ports[0]); });
+      el.removeAttribute('src'); el.removeAttribute('sandbox'); el.srcdoc = M.page(child, document.documentElement.dataset.studio);
+    });
+    const open = new Map(); let n = 0, ready, failed;
+    const said = new Promise((ok, no) => { ready = ok; failed = no; });
+    port.onmessage = ({ data: d }) => {
+      if (d.type === 'ready') return ready(d);
+      const bad = d.type === 'error' || d.type === 'failed' ? Error('In an <iframe>: ' + d.error.message) : null;
+      if (bad) { failed(bad); for (const q of open.values()) q.no(bad); open.clear(); return; }
+      open.get(d.req)?.ok(d); open.delete(d.req);
+    };
+    port.postMessage({ type: 'init', manifest: child, params: {}, overrides: {}, assets: given });
+    await said;
+    pages.push({ el, ask: msg => new Promise((ok, no) => { open.set(++n, { ok, no }); port.postMessage({ ...msg, req: n }); }) });
   }
 
   let manifest = null;
@@ -259,29 +413,45 @@
     }
     named = Object.fromEntries(Object.entries(assets).map(([k, a]) => [k, a.url]));
     for (const [name, d] of Object.entries(manifest.files || {})) { const b = await (await fetch(d)).blob(); named[name] = URL.createObjectURL(b); held.set(named[name], d); }
-    if (manifest.capture === 'dom') await Promise.all(Object.values(assets).map(async a => held.set(a.url, await toData(new Blob([a.bytes], { type: a.type })))));
+    if (manifest.capture === 'dom') await Promise.all(Object.values(assets).filter(a => !/^(video|audio)\//.test(a.type)).map(async a => held.set(a.url, await toData(new Blob([a.bytes], { type: a.type })))));
     openAssets();
     ctx = makeCtx(manifest, assets);
     if (failure) throw Error(failure.message);
-    const timeout = new Promise((_, no) => setTimeout(() => no(Error('The code never called DOOM.composition({...}).')), 15000));
+    const timeout = new Promise((_, no) => later(() => no(Error('The code never called DOOM.composition({...}).')), 15000));
     await Promise.race([built, timeout]);
     Object.assign(ctx.params, msg.params || {});
     if (comp.setup) await comp.setup(ctx);
     Object.assign(ctx.params, msg.params || {}); // what the project set wins over what setup registered
     await document.fonts.ready;
     await Promise.all([...document.images].map(im => im.complete ? 0 : im.decode().catch(() => 0)));
+    await openFootage();
     await Promise.all(waiting);
     if (manifest.capture === 'dom') await preparePage();
     await seek(0);
-    send({ type: 'ready', live: typeof comp.update === 'function', parameters, objects: [...objects.values()].map(o => ({ id: o.id, label: o.label, editable: o.editable })) });
+    glassy = /backdrop-?filter/i.test([manifest.source, manifest.css, manifest.html, ...Object.values(manifest.modules || {})].join(' '));
+    if (glassy) { const s = document.createElement('style'); s.textContent = '*{pointer-events:auto!important}'; document.head.append(s); } // so that elementsFromPoint sees everything
+    send({ type: 'ready', plays, live: typeof comp.update === 'function', parameters, objects: [...objects.values()].map(o => ({ id: o.id, label: o.label, editable: o.editable })) });
   }
 
   async function frame(msg) {
     ctx.speech = msg.speech ?? null;
-    await seek(msg.t);
+    mode = manifest.capture === 'dom' ? 'frame' : 'seek';
+    try { await seek(msg.t); } finally { mode = 'seek'; }
     if (manifest.capture === 'dom' && document.fonts.status === 'loading') await document.fonts.ready;
     const bitmap = await createImageBitmap(manifest.capture === 'dom' ? await picturePage() : ctx.canvas);
     send({ type: 'frame', req: msg.req, t: msg.t, bitmap }, [bitmap]);
+  }
+
+  /** The page at time t, on the screen, for a photograph of it. Two screen frames later the browser has drawn it. */
+  let posing = false;
+  async function pose(msg) {
+    ctx.speech = msg.speech ?? null;
+    posing = true; mode = 'pose';
+    try { await seek(msg.t); } finally { posing = false; mode = 'seek'; }
+    if (document.fonts.status === 'loading') await document.fonts.ready;
+    await Promise.all([...document.images].map(im => im.complete ? 0 : im.decode().catch(() => 0)));
+    await new Promise(ok => { later(ok, 2000); screenFrame(() => screenFrame(ok)); });
+    send({ type: 'posed', req: msg.req, t: msg.t });
   }
 
   /** Every line of words on the page at time t: where it is, how large and how visible. For the film check. */
@@ -317,6 +487,8 @@
       if (failure && msg.type !== 'init') throw Error(failure.message);
       if (msg.type === 'init') await init(msg);
       else if (msg.type === 'frame') await frame(msg);
+      else if (msg.type === 'pose') await pose(msg);
+      else if (msg.type === 'seek') { await seek(msg.t); send({ type: 'posed', req: msg.req }); }
       else if (msg.type === 'words') await words(msg);
       else if (msg.type === 'update') await update(msg);
       else if (msg.type === 'dispose') { if (comp?.dispose) await comp.dispose(ctx); send({ type: 'disposed' }); }

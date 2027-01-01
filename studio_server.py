@@ -981,6 +981,12 @@ class Handler(SimpleHTTPRequestHandler):
                 self.send_header('Content-Length', str(len(picture)))
                 self.end_headers()
                 self.wfile.write(picture)
+            elif path == '/api/video/stills':
+                self._json({'pictures': [__import__('base64').b64encode(p).decode() for p in studio_render.stills(body.get('project'), body.get('at') or [], self._own_address(), self._extract_token() or '')]})
+            elif path == '/api/video/project':  # a film drawn on an agent's computer: its project, so it can be opened and changed here
+                studio_video.owned_export(str(body.get('file')), self._video_owner())
+                studio_video.keep_project(str(body.get('file')), body.get('project'))
+                self._json({'ok': True})
             elif path == '/api/video/check':
                 self._json(studio_render.check(body.get('project'), self._own_address(), self._extract_token() or ''))
             elif path == '/api/video/scene':

@@ -7,26 +7,33 @@ from __future__ import annotations
 
 import base64
 import json
+import os
 import re
 import subprocess
 import sys
 import threading
 import time
+import urllib.request
 import uuid
 from pathlib import Path
 from typing import Any
+from urllib.parse import urlparse
 
 import studio_video as video
 from studio_video import VideoError
 
 ROOT = Path(__file__).resolve().parent
 MAX_WAITING = 8
-LIMIT = {'render': 3 * 3600, 'edit': 1800, 'check': 900, 'scene': 120, 'still': 180, 'catalog': 60, 'template': 60}
+LIMIT = {'render': 3 * 3600, 'edit': 1800, 'check': 900, 'scene': 120, 'still': 180, 'stills': 600, 'catalog': 60, 'template': 60}
 SOURCES = ('libs/composition/manifest.js', 'video-pro.js', 'video-cuts.js', 'video-transitions.js', 'video-fx.js', 'video-project.js', 'video-text.js', 'video-text-designs.js', 'lib3d/studio3d.js')
 _jobs: dict[str, dict[str, Any]] = {}
 _lock = threading.Lock()
 _turn = threading.Lock()
 _catalog: tuple[float, dict[str, Any]] | None = None
+
+
+def _here(base: str) -> bool:
+    return urlparse(base).hostname in ('127.0.0.1', 'localhost', '::1')
 
 
 def _check(project: Any) -> dict[str, Any]:
@@ -69,6 +76,14 @@ def still(project: Any, at: Any, base: str, token: str = '') -> bytes:
     with _turn:
         picture = _browse({'kind': 'still', 'project': _check(project), 'at': at, 'base': base, 'token': token})
     return base64.b64decode(picture.partition(',')[2])
+
+
+def stills(project: Any, moments: list[Any], base: str, token: str = '') -> list[bytes]:
+    """Several frames from one opening of the editor."""
+    at = [video._num(t, 0, video.MAX_DURATION, 0, 'Time') for t in moments[:12]]
+    with _turn:
+        pictures = _browse({'kind': 'stills', 'project': _check(project), 'at': at, 'base': base, 'token': token})
+    return [base64.b64decode(p.partition(',')[2]) for p in pictures]
 
 
 def edit(project: Any, steps: Any, base: str, token: str = '') -> dict[str, Any]:
@@ -130,14 +145,59 @@ def _render(job: dict[str, Any], project: dict[str, Any], base: str, token: str,
     try:
         with _turn:
             job.update(status='running', step='Opening the editor')
-            done = _browse({'kind': 'render', 'project': project, 'opts': opts or {}, 'base': base, 'token': token},
-                           lambda said: job.update(step=said['step'], progress=round(min(0.99, max(0.0, said['progress'])), 3)))
-        video.keep_project(done['file'], done['project'])
+            ask = {'kind': 'render', 'project': project, 'opts': opts or {}, 'base': base, 'token': token}
+            tell = lambda said: job.update(step=said['step'], progress=round(min(0.99, max(0.0, said['progress'])), 3))
+            hands = _hands(project, base)
+            if hands > 1:
+                ask['opts'] = {**ask['opts'], 'share': _together(ask, hands, tell)}
+            done = _browse(ask, tell)
+        if _here(base):  # a Studio on another machine keeps its own films
+            video.keep_project(done['file'], done['project'])
+        else:
+            ask = urllib.request.Request(base + '/api/video/project', data=json.dumps({'file': done['file'], 'project': done['project']}).encode(),
+                                         headers={'Content-Type': 'application/json', 'Authorization': 'Bearer ' + token})
+            try:
+                urllib.request.urlopen(ask, timeout=60).close()
+            except OSError as exc:
+                print(f'The project of {done["file"]} was not kept: {exc}', file=sys.stderr, flush=True)
         job.update(progress=1.0, step='Done', file=done['file'], size=done['size'], seconds=done['seconds'], credits=done['credits'], status='done')
     except Exception as exc:
         if not isinstance(exc, VideoError):
-            print(f'Video render crashed: {exc!r}', flush=True)
+            print(f'Video render crashed: {exc!r}', file=sys.stderr, flush=True)  # stdout is the MCP channel in an agent's process
         job.update(status='error', error=str(exc) if isinstance(exc, VideoError) else 'The video could not be made.')
+
+
+def _hands(project: dict[str, Any], base: str) -> int:
+    """How many browsers draw this film. Photographed pages are slow to draw and every frame stands alone, so a long one is shared out."""
+    pages = [c for c in project['clips'] if isinstance(c, dict) and c.get('kind') == 'composition' and c.get('capture') == 'dom']
+    seconds = sum(video._num(c.get('duration'), 0, video.MAX_DURATION, 4) for c in pages)
+    if not _here(base) or seconds < 4:
+        return 1
+    if any(re.search('requestAnimationFrame|setTimeout|setInterval', str(c.get('source')) + json.dumps(c.get('modules') or {})) for c in pages):
+        return 1  # such a page may build each frame on the one before: it has to be played from the start
+    return max(1, min(3, (os.cpu_count() or 2) // 4))
+
+
+def _together(ask: dict[str, Any], hands: int, tell) -> dict[str, Any]:
+    """Draw all frames with several browsers at once. Gives the "share" with which the film is then put together."""
+    seq, far, wrong = video.create_sequence()['id'], [0.0] * hands, []
+
+    def draw(i: int) -> None:
+        def heard(said: dict[str, Any]) -> None:
+            far[i] = said['progress']
+            tell({'step': f'Drawing with {hands} browsers', 'progress': sum(far) / hands})
+        try:
+            _browse({**ask, 'opts': {**ask['opts'], 'share': {'id': seq, 'from': i / hands, 'to': (i + 1) / hands}}}, heard)
+        except Exception as exc:
+            wrong.append(exc)
+    team = [threading.Thread(target=draw, args=(i,), daemon=True) for i in range(hands)]
+    for t in team:
+        t.start()
+    for t in team:
+        t.join()
+    if wrong:
+        raise wrong[0]
+    return {'id': seq, 'from': 1, 'to': 1}
 
 
 def status(job_id: Any, owner: str = '') -> dict[str, Any]:
@@ -161,10 +221,21 @@ def catalog(base: str, token: str = '') -> dict[str, Any]:
     return _catalog[1]
 
 
+# The page and this worker talk in turns: next() waits for news (a picture to take, progress, the result). The worker takes the picture
+# and hands it back with its next question, so nothing ever waits inside something else.
 START = """job => { window.out = null; window.step = { step: 'Getting ready', progress: 0 };
+  let ask = null, give = null, told = null;
+  window.DoomShot = shot => new Promise(ok => { ask = shot; give = ok; });
+  window.next = async png => { if (png) { const g = give; give = null; g(png); }
+    for (const began = Date.now(); ;) {
+      if (ask) { const shot = ask; ask = null; return { shot }; }
+      if (window.out) return window.out;
+      if (window.step !== told && Date.now() - began > 200) return told = window.step;
+      await new Promise(ok => { const c = new MessageChannel(); c.port1.onmessage = ok; setTimeout(() => c.port2.postMessage(0), give ? 0 : 4); });
+    } };
   const V = window.DoomVideo;
   const tell = (step, k) => { const was = window.step.progress; window.step = { step, progress: k == null ? was : step.startsWith('Encoding') ? .9 + .1 * k : .9 * k }; };
-  (job.kind === 'still' ? V.still(job.project, job.at) : job.kind === 'catalog' ? V.catalog() : job.kind === 'edit' ? V.edit(job.project, job.steps) : job.kind === 'check' ? V.check(job.project, (s, p) => tell(s, p)) : job.kind === 'scene' ? V.scene(job.name) : job.kind === 'template' ? Promise.resolve().then(() => V.template(job.id, job.opts)) : V.renderProject(job.project, tell, job.opts || {}))
+  (job.kind === 'still' ? V.still(job.project, job.at) : job.kind === 'stills' ? (async () => { const out = []; for (const t of job.at) out.push(await V.still(job.project, t)); return out; })() : job.kind === 'catalog' ? V.catalog() : job.kind === 'edit' ? V.edit(job.project, job.steps) : job.kind === 'check' ? V.check(job.project, (s, p) => tell(s, p)) : job.kind === 'scene' ? V.scene(job.name) : job.kind === 'template' ? Promise.resolve().then(() => V.template(job.id, job.opts)) : V.renderProject(job.project, tell, job.opts || {}))
     .then(value => { window.out = { value }; }, e => { window.out = { error: String(e.message || e) }; }); }"""
 
 
@@ -182,7 +253,7 @@ def _work() -> None:
         for channel in ('chrome', 'msedge', None):
             try:
                 browser = play.chromium.launch(headless=True, **({'channel': channel} if channel else {}), args=[
-                    '--host-resolver-rules=MAP * ~NOTFOUND, EXCLUDE 127.0.0.1', '--ignore-gpu-blocklist', '--enable-unsafe-swiftshader',
+                    '--host-resolver-rules=MAP * ~NOTFOUND, EXCLUDE 127.0.0.1, EXCLUDE ' + urlparse(job['base']).hostname, '--ignore-gpu-blocklist', '--disable-gpu-vsync', '--disable-frame-rate-limit', '--enable-unsafe-swiftshader',
                     '--force-color-profile=srgb'])
                 break
             except Exception:  # not installed: try the next one
@@ -205,20 +276,31 @@ def _work() -> None:
             return route.continue_()
 
         page.route('**/*', route_request)
+        # Pages (capture: "dom") are photographed, so they come out exactly as Chrome shows them: see photograph() in libs/composition/host.js.
+        camera = page.context.new_cdp_session(page)
+        camera.send('Emulation.setDefaultBackgroundColorOverride', {'color': {'r': 0, 'g': 0, 'b': 0, 'a': 0}})
+
+        def photograph(shot):
+            width, height = int(shot['width']), int(shot['height'])
+            if page.viewport_size['width'] < width or page.viewport_size['height'] < height:
+                page.set_viewport_size({'width': max(width, page.viewport_size['width']), 'height': max(height, page.viewport_size['height'])})
+            return camera.send('Page.captureScreenshot', {'format': 'png', 'optimizeForSpeed': True, 'captureBeyondViewport': False,
+                                                          'clip': {'x': 0, 'y': 0, 'width': width, 'height': height, 'scale': shot['scale']}})['data']
         if job['token']:  # the page signs in as whoever asked; pictures and videos too, which cannot carry a header of their own
             page.set_extra_http_headers({'Authorization': 'Bearer ' + job['token']})
             page.add_init_script(f"if (window === window.top) localStorage.setItem('doom_auth_token',{json.dumps(job['token'])})")
         page.goto(job['base'] + '/video.html', wait_until='load', timeout=60_000)
         page.wait_for_function('window.DoomVideo&&window.Doom3D', timeout=60_000)
         page.evaluate(START, job)
-        said = None
-        while not (out := page.evaluate('window.out')):
-            now = page.evaluate('window.step')
-            if now != said:
-                said = now
-                say(now)
-            page.wait_for_timeout(300)
-        say(out)
+        png = None
+        while True:
+            news = page.evaluate('png => window.next(png)', png)
+            png = photograph(news['shot']) if 'shot' in news else None
+            if 'shot' in news:
+                continue
+            say(news)
+            if 'value' in news or 'error' in news:
+                break
         browser.close()
 
 

@@ -25,7 +25,9 @@ and graphics in the export match the preview exactly.
 from __future__ import annotations
 
 import base64
+import functools
 import json
+import math
 import re
 import shutil
 import subprocess
@@ -40,6 +42,7 @@ from PIL import Image
 
 import studio_paths
 import studio_glb
+import studio_sound
 
 ROOT = Path(__file__).resolve().parent
 MEDIA_DIR = studio_paths.MEDIA
@@ -82,6 +85,17 @@ def ffmpeg_bin() -> str:
     if not path:
         raise VideoError('ffmpeg is not installed or not on PATH.')
     return path
+
+
+@functools.lru_cache(maxsize=4)
+def _ffmpeg_major(path: str) -> int:
+    found = re.match(r'ffmpeg version n?(\d+)', subprocess.run([path, '-version'], capture_output=True, text=True, timeout=20).stdout)
+    return int(found[1]) if found else 99
+
+
+def _graph_from(script: Path) -> list[str]:
+    """Read the filters from a file. ffmpeg 7 renamed this, and the server's Debian has version 5."""
+    return ['-filter_complex_script' if _ffmpeg_major(ffmpeg_bin()) < 7 else '-/filter_complex', str(script)]
 
 
 def ffprobe_bin() -> str:
@@ -565,9 +579,12 @@ def validate_spec(spec: Any, lookup: Callable[[str], dict[str, Any]] = load_meta
         if src_in >= total:
             raise VideoError(f'Audio clip {i} starts after the end of its file.')
         speed = _num(a.get('speed'), 0.1, 8, 1, f'Audio {i} speed')
-        dur = min(dur, (total - src_in) / speed)
+        loop = a.get('loop') is True
+        if not loop:
+            dur = min(dur, (total - src_in) / speed)
         duck = [[_num(v, 0, MAX_DURATION, 0, 'Quiet part') for v in part[:2]] for part in (a.get('duck') or [])[:200]]
-        audio.append({'media': meta['id'], 'start': start, 'duration': dur, 'in': src_in, 'speed': speed,
+        gain = [[_num(p[0], 0, MAX_DURATION, 0, 'Volume point'), _num(p[1], 0, 4, 1, 'Volume level')] for p in (a.get('gain') or [])[:200]]
+        audio.append({'loop': total if loop else 0, 'fx': studio_sound.clean(a.get('fx')), 'gain': sorted(gain, key=lambda p: p[0]), 'media': meta['id'], 'start': start, 'duration': dur, 'in': src_in, 'speed': speed,
                       'duck': duck, 'duckTo': _num(a.get('duckTo'), 0, 1, 0.3, 'Quiet level'),
                       'volume': _num(a.get('volume'), 0, 2, 1, f'Audio {i} volume'),
                       'fadeIn': min(_num(a.get('fadeIn'), 0, 10, 0, f'Audio {i} fade in'), dur),
@@ -686,7 +703,7 @@ def build_command(plan: dict[str, Any], resolve: Callable[[str], Path], overlay_
             audio_labels.append(_audio_chain(graph, idx, c, f'va{i}'))
 
     for j, a in enumerate(plan['audio']):
-        idx = add_input(['-ss', _f(a['in']), '-t', _f(a['duration'] * a.get('speed', 1)), '-i', str(resolve(a['media']))])
+        idx = add_input([*([] if a.get('loop') else ['-ss', _f(a['in']), '-t', _f(a['duration'] * a.get('speed', 1))]), '-i', str(resolve(a['media']))])
         audio_labels.append(_audio_chain(graph, idx, a, f'ma{j}'))
 
     if not ready:
@@ -700,12 +717,12 @@ def build_command(plan: dict[str, Any], resolve: Callable[[str], Path], overlay_
     script_path.write_text(';\n'.join(graph), encoding='utf-8')
     if ready:
         return [ffmpeg_bin(), '-hide_banner', '-nostdin', '-y', '-v', 'error', '-progress', 'pipe:1', '-nostats',
-                *inputs, '-/filter_complex', str(script_path), '-map', '0:v', '-map', '[aout]', '-c:v', 'copy',
+                *inputs, *_graph_from(script_path), '-map', '0:v', '-map', '[aout]', '-c:v', 'copy',
                 '-bsf:v', 'h264_metadata=video_full_range_flag=0:colour_primaries=1:transfer_characteristics=1:matrix_coefficients=1,'
                 f'setts=ts=N/({fps}*TB):duration=1/({fps}*TB)', '-color_range', 'tv',
                 '-c:a', 'aac', '-b:a', '192k', '-ar', '48000', '-movflags', '+faststart', str(out_path)]
     return [ffmpeg_bin(), '-hide_banner', '-nostdin', '-y', '-v', 'error', '-progress', 'pipe:1', '-nostats',
-            *inputs, '-/filter_complex', str(script_path), '-map', '[vout]', '-map', '[aout]',
+            *inputs, *_graph_from(script_path), '-map', '[vout]', '-map', '[aout]',
             '-c:v', 'libx264', '-preset', EXPORT_SPEEDS[plan.get('speed', 'normal')][0], '-crf', EXPORT_SPEEDS[plan.get('speed', 'normal')][1],
             '-maxrate', f'{_rate_cap(W, H)}M', '-bufsize', f'{2 * _rate_cap(W, H)}M',  # grain would otherwise make files too large to post
             '-pix_fmt', 'yuv420p', '-r', str(fps),
@@ -760,8 +777,16 @@ def _tempo(speed: float) -> list[str]:
 
 
 def _audio_chain(graph: list[str], idx: int, c: dict[str, Any], label: str) -> str:
-    parts = [f'[{idx}:a]aresample=48000,aformat=sample_fmts=fltp:channel_layouts=stereo,asetpts=PTS-STARTPTS',
-             *_tempo(c.get('speed', 1)), f"volume={_f(c['volume'])}"]
+    parts = [f'[{idx}:a]aresample=48000,aformat=sample_fmts=fltp:channel_layouts=stereo,asetpts=PTS-STARTPTS']
+    if c.get('loop'):  # the whole file again and again, without a gap; then the part that is heard
+        parts.append(f"aloop=loop=-1:size={math.ceil(c['loop'] * 48000) + 4800},asetpts=N/SR/TB,"
+                     f"atrim=start={_f(c['in'])}:duration={_f(c['duration'] * c.get('speed', 1))},asetpts=PTS-STARTPTS")
+    parts += _tempo(c.get('speed', 1))
+    if c.get('fx'):
+        parts = studio_sound.write(graph, parts, c['fx'], c['duration'], label, ffmpeg_bin())
+    parts.append(f"volume={_f(c['volume'])}")
+    if c.get('gain'):  # the clip's own volume curve: straight lines between its points
+        parts.append(f"volume='{studio_sound.line(c['gain'])}':eval=frame")
     if c.get('duck'):  # music steps back while someone speaks: 0.3 s down, 0.3 s up, in the clip's own time
         dips = '+'.join(f"max(0,min(1,min((t-{_f(a)})/0.3+1,({_f(b)}-t)/0.3+1)))" for a, b in c['duck'])
         parts.append(f"volume='1-{_f(1 - c['duckTo'])}*min(1,{dips})':eval=frame")

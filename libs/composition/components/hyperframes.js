@@ -1,4 +1,4 @@
-/* Plays a HyperFrames project inside a composition (capture: "dom"). from-hyperframes.js prepares the project: page and
+/* Plays an HTML project (a plain page, or one in the HyperFrames format) inside a composition (capture: "dom"). from-hyperframes.js prepares the project: page and
    scene files as text, pictures as asset: addresses, imports as module names. This part mounts the scenes and moves
    every registered timeline to the Studio's time. */
 const num = (v, d) => Number.isFinite(parseFloat(v)) ? parseFloat(v) : d;
@@ -60,6 +60,20 @@ export default function hyperframes(project, params = {}) {
       for (const j of js) scripts.push([{ ...j, code: j.code.replace(/#root(?![\w-])/g, '#' + root.id) }, own, host]);
     }
   }
+  const rate = el => num(el.dataset.playbackRate, 1) || 1;
+  /** Players of other libraries that the page handed over. */
+  function players(t) {
+    for (const a of [].concat(window.__hfLottie || [])) {
+      if (typeof a.goToAndStop === 'function') a.goToAndStop(Math.min(t * 1000, Math.max(0, (a.getDuration?.() ?? Infinity) * 1000 - 1)), false); // lottie-web
+      else if (typeof a.setFrame === 'function' && a.duration) a.setFrame(Math.min(t / a.duration, 1) * Math.max(0, a.totalFrames - 1)); // dotLottie
+    }
+    for (const a of [].concat(window.__hfAnime || [])) a.seek?.(t * 1000);
+  }
+  /** The largest size at which a line fits a width. */
+  function fitTextFontSize(text, { fontFamily = 'sans-serif', fontWeight = 400, maxWidth = 800, maxFontSize = 400, minFontSize = 8 } = {}) {
+    const g = document.createElement('canvas').getContext('2d'); g.font = `${fontWeight} 100px ${fontFamily}`;
+    return { fontSize: Math.max(minFontSize, Math.min(maxFontSize, Math.floor(maxWidth / Math.max(1, g.measureText(text).width) * 100))) };
+  }
   function startOf(el, comp, seen = new Set()) { // a number, or "id + 0.5": after that element ends
     const raw = el.getAttribute('data-start').trim(); if (/^-?[\d.]+$/.test(raw)) return +raw;
     const m = /^([\w-]+)(?:\s+([+-])\s+([\d.]+))?$/.exec(raw), other = m && comp.root.querySelector('#' + CSS.escape(m[1]));
@@ -86,33 +100,44 @@ export default function hyperframes(project, params = {}) {
       if (wrap && !document.querySelector('[data-composition-id]:not([data-composition-src])')) { js.push(...take(wrap.content)); for (const s of wrap.content.querySelectorAll('style')) { style(s.textContent); s.remove(); } wrap.replaceWith(wrap.content); }
       const root = document.querySelector('[data-composition-id]:not([data-composition-src])'), vars = variables(doc.documentElement, given); bind(document.documentElement, vars);
       mount({ id: root.getAttribute('data-composition-id'), root, host: null, parent: null }, vars);
+      if (project.timers) DOOM.playForward(); // setTimeout and setInterval of the page ring on the film's clock
       await document.fonts.ready;
+      if (document.readyState !== 'complete') await new Promise(ok => window.addEventListener('load', ok, { once: true }));
       for (const [{ code, module, lib }, own, host] of [...scripts, ...js.map(c => [c, vars])]) {
         if (lib?.[0] === '+') { const mod = await import(lib.slice(1)); window.THREE = lib === '+three' ? { ...mod } : Object.assign(window.THREE || {}, mod); continue; }
         if (lib) { await new Promise((ok, no) => { const s = document.createElement('script'); s.onload = ok; s.onerror = () => no(Error(`The Studio could not load ${lib}.`)); s.src = document.documentElement.dataset.studio + '/libs/composition/vendor/' + lib; document.body.append(s); }); continue; }
-        window.__hyperframes = { getVariables: () => ({ ...own }) };
+        window.__hyperframes = { getVariables: () => ({ ...own }), fitTextFontSize };
         const s = document.createElement('script');
         if (!module) { s.textContent = code; within(host, () => document.body.append(s)); continue; }
         await new Promise(ok => { window.__hfNext = ok; s.type = 'module'; s.textContent = code + '\n;window.__hfNext();'; document.body.append(s); }); // a mistake in it stops the clip through the page's error report
       }
+      // The page's own "when it has loaded" code: for this document that moment passed before its scripts came in.
+      document.dispatchEvent(new Event('DOMContentLoaded', { bubbles: true })); window.dispatchEvent(new Event('load'));
       await Promise.all(Object.values(window.__hf.buildReady));
       const late = () => comps.some(c => !window.__timelines[c.id] && !(c.root.hasAttribute('data-no-timeline') || c.host?.hasAttribute('data-no-timeline')));
-      for (let i = 0; i < 200 && late(); i++) await new Promise(ok => setTimeout(ok, 50)); // some build theirs after fonts or pictures
+      for (let i = 0; i < 200 && late(); i++) { await DOOM.ringNext(); await DOOM.wait(50); } // some build theirs after fonts or pictures
+      for (const el of document.querySelectorAll('[data-hidden]')) el.style.visibility = 'hidden';
       for (const c of comps) {
         c.tl = window.__timelines[c.id]; c.tl?.pause?.();
         if (!c.tl && !(c.root.hasAttribute('data-no-timeline') || c.host?.hasAttribute('data-no-timeline'))) throw Error(`The scene "${c.id}" never registered its timeline.`);
       }
-      for (const x of timed) { x.start = startOf(x.el, x.comp); x.end = x.start + num(x.el.dataset.duration, x.el.tagName === 'IMG' ? 3 : Infinity); x.free = /absolute|fixed/.test(getComputedStyle(x.el).position); x.scene = comps.find(c => c.host === x.el); }
+      await Promise.all([...document.querySelectorAll('video')].filter(v => v.currentSrc || v.src).map(v => v.readyState >= 1 || v.error ? 0 : new Promise(ok => { v.preload = 'auto'; for (const e of ['loadedmetadata', 'error']) v.addEventListener(e, ok, { once: true }); DOOM.wait(30000).then(ok); })));
+      for (const el of document.querySelectorAll('iframe[data-doom-page]')) await DOOM.openPage(el, project.pages[el.dataset.doomPage]);
+      const long = el => el.tagName === 'IMG' ? 3 : el.tagName === 'VIDEO' && el.duration && !el.loop ? (el.duration - num(el.dataset.mediaStart, 0)) / rate(el) : Infinity;
+      for (const x of timed) { x.start = startOf(x.el, x.comp); x.end = x.start + num(x.el.dataset.duration, long(x.el)); x.free = /absolute|fixed/.test(getComputedStyle(x.el).position); x.scene = comps.find(c => c.host === x.el); }
     },
     async seek(t) {
       comps[0].now = t; comps[0].on = true;
       for (const c of comps.slice(1)) { c.at ??= timed.find(x => x.el === c.host)?.start || 0; c.now = c.parent.now - c.at; }
       for (const x of timed) {
-        const on = x.comp.now >= x.start - 1e-6 && x.comp.now < x.end - 1e-6;
+        const on = x.comp.now >= x.start - 1e-6 && x.comp.now < x.end - 1e-6 && !x.el.hasAttribute('data-hidden');
+        if (x.el.tagName === 'VIDEO') x.el.doomTime = num(x.el.dataset.mediaStart, 0) + Math.max(0, x.comp.now - x.start) * rate(x.el);
         x.el.style.visibility = on ? '' : 'hidden'; x.el.toggleAttribute('data-doom-off', !on && x.free);
         if (x.scene) x.scene.on = on;
       }
       for (const c of comps) if (c.on && (!c.parent || c.parent.on !== false)) (c.tl = window.__timelines[c.id] || c.tl)?.seek(Math.max(0, c.now), false);
+      if (project.plain) for (const tl of Object.values(window.__timelines)) tl?.pause?.().seek(t, false);
+      players(t);
       const drawing = []; window.__hfTypegpuTime = window.__hfThreeTime = t; // scenes that draw their own frame are told the time and waited for
       window.dispatchEvent(new CustomEvent('hf-seek', { detail: { time: t, waitUntil: p => drawing.push(p) } })); await Promise.all(drawing);
     },

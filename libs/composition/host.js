@@ -20,23 +20,7 @@
     return JSON.stringify([m.source, m.html || '', m.css || '', m.modules || 0, m.files || 0, m.deps, m.capture, m.width, m.height, m.seed, m.assets, m.duration, m.hasSpeaker, fps]);
   }
 
-  function srcdoc(m) {
-    const o = origin(), lib = `${o}/libs`;
-    const csp = [`base-uri 'none'`, `form-action 'none'`, `default-src 'none'`, `script-src ${lib}/ ${o}/lib3d/ 'unsafe-inline' data:`, `style-src 'unsafe-inline'`, `img-src data: blob:`,
-      `font-src data: blob: ${o}/fonts/ ${lib}/`, `connect-src blob: data: ${o}/fonts/`, `media-src blob: data:`, `worker-src blob:`].join('; ');
-    const map = { imports: { 'doom/model': o+'/lib3d/model-file.js', 'doom/components/': `${lib}/composition/components/`, three: `${o}/lib3d/vendor/three/build/three.module.js`, 'three/addons/': `${o}/lib3d/vendor/three/examples/jsm/` } };
-    for (const [name, code] of Object.entries(m.modules || {})) map.imports[name] = 'data:text/javascript;charset=utf-8,' + encodeURIComponent(code);
-    const deps = m.deps.includes('gsap') ? `<script src="${lib}/composition/vendor/gsap.min.js"></script>\n` : '';
-    const top = `<!doctype html>\n<html data-studio="${o}" data-source-line="@@LINE@@"><head><meta charset="utf-8">\n`
-      + `<meta http-equiv="Content-Security-Policy" content="${csp}">\n`
-      + `<script type="importmap">${JSON.stringify(map).replace(/</g, '\\u003c')}</script>\n`
-      + `<style>html,body{margin:0;width:${m.width}px;height:${m.height}px;overflow:hidden;background:transparent}</style>\n`
-      + (m.css ? `<style>${m.css.replace(/<\/style/gi, '<\\/style')}</style>\n` : '')
-      + `<script src="${lib}/composition/clock.js"></script>\n<script src="${lib}/composition/manifest.js"></script>\n${deps}`
-      + `<script src="${lib}/composition/sandbox.js"></script>\n</head><body>${m.html || ''}\n<script type="module">\n`;
-    const line = top.split('\n').length - 1;
-    return top.replace('@@LINE@@', String(line)) + m.source.replace(/<\/script/gi, '<\\/script') + '\n</script></body></html>';
-  }
+  const srcdoc = m => M.page(m, origin());
 
   async function fetchAssets(m, fetchFile) {
     const out = {}, transfer = [];
@@ -79,7 +63,7 @@
         clearTimeout(limit);
         r.parameters = d.parameters.slice(0, M.LIMITS.params).map(M.cleanParameter).filter(Boolean);
         r.objects = d.objects.slice(0,200).filter(o => M.validId(o?.id));
-        r.live = d.live === true; r.status = 'ready'; tell(r); ok(r); };
+        r.live = d.live === true; r.plays = d.plays === true; r.status = 'ready'; tell(r); ok(r); };
       r.onFatal = e => { clearTimeout(limit); no(Error(describe(e))); };
     });
     r.ready.catch(e => { if(runtimes.get(r.id)!==r)return; r.status = 'error'; r.error = r.error || { message: e.message }; tell(r); });
@@ -110,7 +94,7 @@
       r.error = d.error;
       if (r.status === 'loading') r.onFatal(d.error);
       else { r.status = 'error'; tell(r); }
-    } else if (['frame','updated','words','failed'].includes(d.type)) {
+    } else if (['frame','posed','updated','words','failed'].includes(d.type)) {
       const p = r.pending.get(d.req);
       if (!p) { d.bitmap?.close?.(); return; }
       r.pending.delete(d.req);
@@ -164,15 +148,44 @@
     return r;
   }
 
+  // A page drawn by Chrome itself. Where a renderer drives this page (studio_render.py), it lends us DoomShot: a real
+  // screenshot, so footage, backdrop-filter and every other style come out as the browser shows them. One at a time:
+  // the page that is photographed has to be on the screen.
+  let shots = Promise.resolve(), posed = null;
+  const AWAY = r => `position:fixed;left:-${r.manifest.width + 400}px;top:0;width:${r.manifest.width}px;height:${r.manifest.height}px;border:0;opacity:0;pointer-events:none`;
+  function photograph(r, t, speech, scale) {
+    const job = shots.then(async () => {
+      const { width, height } = r.manifest;
+      if (!document.getElementById('doom-shot')) {
+        const s = document.createElement('style'); s.id = 'doom-shot';
+        s.textContent = 'html,body{background:transparent!important}body>*:not(iframe[title=Composition]){display:none!important}';
+        document.head.append(s);
+      }
+      if (posed !== r) {
+        if (posed?.frame) posed.frame.style.cssText = AWAY(posed);
+        r.frame.style.cssText = `position:fixed;left:0;top:0;width:${width}px;height:${height}px;border:0;z-index:2147483647;color-scheme:normal`;
+        posed = r;
+      }
+      const d = await ask(r, { type: 'pose', t, speech });
+      const png = await root.DoomShot({ width, height, scale });
+      const bytes = Uint8Array.from(atob(png), c => c.charCodeAt(0));
+      return { ...d, bitmap: await createImageBitmap(new Blob([bytes], { type: 'image/png' })) };
+    });
+    shots = job.catch(() => {});
+    return job;
+  }
+
   /** The exact frame at time t (seconds of the composition's own clock). */
   function frame(clip, t, opts) {
-    const r = get(clip, opts);
+    let r = get(clip, opts);
+    if (r.plays && t < r.played - 1e-6) { r.latest = null; dispose(clip.id); r = get(clip, opts); } // its last picture may still be in use; a page with timers only runs forward: start it again
+    r.played = t;
     r.want = null; // any queued preview is superseded by this exact frame
     const job = r.queue.then(() => r.ready).then(async () => {
       if (r.replacement) return frame(clip,t,opts);
       if (r.error) throw Error(describe(r.error));
       const speech=opts.speech??null;
-      const d = await ask(r, {type:'frame',t,speech});
+      const d = root.DoomShot && r.manifest.capture === 'dom' ? await photograph(r, t, speech, opts.scale || 1) : await ask(r, {type:'frame',t,speech});
       if (r.latest?.bitmap && r.latest.bitmap !== d.bitmap) r.latest.bitmap.close?.();
       r.latest = { t: d.t, bitmap: d.bitmap, speech:JSON.stringify(speech) };
       return r.latest;
@@ -207,6 +220,7 @@
   function dispose(id) {
     const r = runtimes.get(id); if (!r) return;
     runtimes.delete(id);
+    if (posed === r) posed = null;
     for (const p of r.pending.values()) { clearTimeout(p.limit); p.no(Error('The composition was closed.')); }
     r.latest?.bitmap?.close?.();
     if (r.status==='loading') r.onFatal?.({message:'The composition was closed.'});

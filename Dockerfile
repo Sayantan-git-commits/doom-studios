@@ -7,7 +7,7 @@ RUN apt-get update && apt-get install -y --no-install-recommends \
     && rm -rf /var/lib/apt/lists/*
 COPY --from=node /usr/local/bin/node /usr/local/bin/node
 WORKDIR /app
-ENV PLAYWRIGHT_BROWSERS_PATH=/opt/browsers U2NET_HOME=/app/models/u2net PYTHONUNBUFFERED=1
+ENV PLAYWRIGHT_BROWSERS_PATH=/opt/browsers U2NET_HOME=/app/models/u2net HF_HOME=/app/models/huggingface PYTHONUNBUFFERED=1
 COPY requirements-studio.txt .
 RUN pip install --no-cache-dir torch torchvision --index-url https://download.pytorch.org/whl/cpu \
     && pip install --no-cache-dir -r requirements-studio.txt \

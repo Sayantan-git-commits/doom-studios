@@ -20,6 +20,7 @@ FFmpeg and Node have to be on `PATH`. The first account made is the owner; after
 - **Ready scenes:** 411 animated scenes (charts, captions, titles, 3D, maps, transitions) to add and change.
 - **Film check:** Doom watches the film and lists what to fix before the export.
 - **Code scenes:** videos written in HTML, GSAP, canvas or three.js run in Doom's own engine ([COMPOSITIONS.md](COMPOSITIONS.md)).
+- **HTML to MP4:** a web page or your own HTML becomes a film, drawn frame by frame by Chrome, from the editor or by an agent.
 - **Agents:** the same tools over MCP ([MCP.md](MCP.md)).
 
 The character is `lib3d/doom.js`. `node brand/make-brand.cjs` draws the logo, icon and login film from it again.

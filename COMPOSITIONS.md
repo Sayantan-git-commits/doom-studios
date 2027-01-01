@@ -22,11 +22,22 @@ Each level maps the local time through offset, speed or remap, loop, reverse and
 
 ## Use a web page as the picture
 
-Set `capture` to `dom` and give `html` and `css`. The page is drawn as Chrome draws it, transparent where it has no background. Move it with GSAP, CSS or Web Animations. The example `page` is a start. For Hindi, load `Poppins-Bold.ttf`; Inter has no Devanagari. `<video>` and `backdrop-filter` are not drawn.
+Set `capture` to `dom` and give `html` and `css`. The page is drawn as Chrome draws it, transparent where it has no background. Move it with GSAP, CSS or Web Animations. The example `page` is a start. For Hindi, load `Poppins-Bold.ttf`; Inter has no Devanagari. See HTML to MP4 below for what is drawn.
 
-## Open a HyperFrames project
+## HTML to MP4
 
-In the editor: 3D panel, Code compositions, Open a HyperFrames folder. For agents: `import_hyperframes(folder)`. The pages become one clip and the sounds go on the audio tracks.
+In the editor: 3D panel, Code compositions, Open an HTML folder, then Export. For agents: `preview_html`, `check_html` and `render_html`, with `html` (the page as text), `folder` (with `index.html`) or both.
+
+- **Any page** works with `seconds`, `width` and `height`. A page can also say these itself on its root, in the format HyperFrames uses: `data-composition-id`, `data-duration`, `data-width`, `data-height`, clips with `data-start` and `data-duration`, scene files with `data-composition-src`, variables, and one paused timeline in `window.__timelines[id]`.
+- **Drawing:** `studio_render.py` opens the editor in a hidden Chrome, moves the page to each frame's time and takes a real screenshot of it (`photograph` in `host.js`, `pose` in `sandbox.js`). So `<video>`, `backdrop-filter`, masks and every other style are as in the browser. In 4K the page itself is drawn in 4K.
+- **Speed:** films of 4 s and more are shared between up to 3 browsers, except pages that use `requestAnimationFrame`, whose frames may depend on the one before.
+- **Sound:** `<audio>` and `<video data-has-audio="true">` go on the audio tracks with start, trim, speed, volume, fades and the `volume` lane of `data-automation`. `loop` repeats without a gap. `data-fx-chain` is carried over: every effect is written as ffmpeg filters by `studio_sound.py`, with curves for the frequency, gain and Q of gain and EQ; a `data-audio-group` adds its chain and volume to each member. Effects are heard in the MP4, not in the editor's preview. Left out with a note: `rate` lanes and the curves of other effects.
+- **From the web:** `studio_html.py` fetches scripts, style sheets, fonts and pictures from a short list of public hosts and puts them in the project. Nothing else is fetched, except a web page in an `<iframe>`. The page itself has no network. The editor's folder button does not fetch: put the files in the folder.
+- **Where:** on the computer that asks. For a hosted Studio (`STUDIO_URL`) the agent's MCP process opens the hosted editor in the local Chrome and sends the finished film. Export in the browser of a hosted Studio cannot take screenshots: it copies the page into an SVG, without shadow DOM. `backdrop-filter` is added there by drawing what lies behind each pane first (`picturePage`); a pane that is rotated, or made by `::before` or `::after`, is not.
+- **Timers:** `setTimeout` and `setInterval` ring on the film's clock (`playForward` in `sandbox.js`). Such a page only runs forward: for an earlier moment it is loaded again, and a jump ahead plays every frame between.
+- **`<iframe>`:** a file of the folder, or `srcdoc`, is a page of its own inside the page, on the same clock. A page on the web (https) is opened once in a clean Chrome and shown as a still picture; addresses on this computer or its network are refused. An `<iframe>` made by the page's own code is not drawn.
+
+`python html-render-checks.py [marked|plain|rules|shared|web|timers|framed|sound|glass]` renders over MCP and measures every frame of the MP4.
 
 ## Animated GLB characters and lip sync
 
@@ -59,7 +70,7 @@ const revision = editor.apply([
 
 Draw on `ctx.canvas`. Return promises for setup and register asynchronous resources with `ctx.ready`. Each seek must set the complete pose at the given time. Use `ctx.random(key)` for independent per-frame decisions. Register mixers, GSAP timelines and uniforms with the SDK. Call `ctx.removeTimeline(tl)` when replacing a timeline during live edits. The master clock cannot make asynchronous external events, accumulated state, or arbitrary code deterministic.
 
-The sandbox uses an opaque iframe and a restrictive CSP. The host receives a private port from the expected frame and fetches declared media. A headless render adds request filtering and a job timeout. These limits do not provide per-clip CPU or memory isolation. Review untrusted projects before opening them locally. A non-yielding script can still stall an editor tab. Only canvas pixels, including WebGL, are exported. DOM screenshot capture is pending.
+The sandbox uses an opaque iframe and a restrictive CSP. The host receives a private port from the expected frame and fetches declared media. A headless render adds request filtering and a job timeout. These limits do not provide per-clip CPU or memory isolation. Review untrusted projects before opening them locally. A non-yielding script can still stall an editor tab. Only canvas pixels, including WebGL, are exported.
 
 ## Verification
 

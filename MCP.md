@@ -145,7 +145,9 @@ never in a file here. If the Studio uses `DOOM_STUDIO_DATA`, give the MCP server
 | `open_rendered_video` | `GET project/<file>` | The project behind a finished film |
 | `video_templates`, `start_from_template` | `GET options`, `POST template` | 72 ready films (12 kinds × 6 colour ways) in reel, portrait, square or landscape, with your words |
 | `import_color_table` | `POST lut` | A `.cube` colour table (LUT) to put on clips with `lut` |
-| `import_hyperframes` | `POST upload`, `POST render` | Plays a HyperFrames folder in the Studio and makes its MP4 |
+| `render_html` | `POST upload`, `POST render` | HTML (text or a folder) straight to an MP4, every frame drawn by Chrome |
+| `preview_html` | `POST stills` | Up to 6 moments of a page as it will be rendered |
+| `check_html` | `POST check` | The film check for a page |
 | `composition_example` | reads `compositions/` | Working code for a clip of kind `composition` |
 
 The server needs ffmpeg and Chrome or Edge. One film is drawn at a time; up to 8 wait. Voice
