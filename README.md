@@ -31,3 +31,9 @@ Server set-up is in [DEPLOY.md](DEPLOY.md); for Oracle's free server see [deploy
 
 Fonts are under their own open licences in `fonts/licences`. GSAP and three.js keep their own licences.
 The ready scenes come from the HyperFrames registry (Apache-2.0); see `scenes/NOTICE`.
+
+## Licence
+
+The code of Doom Studios is under the [MIT licence](LICENSE). Scenes, fonts, three.js and GSAP keep the licences of their makers: see [THIRD-PARTY.md](THIRD-PARTY.md).
+
+Website: https://doom-studios.vercel.app

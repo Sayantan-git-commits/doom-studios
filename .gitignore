@@ -52,3 +52,8 @@ qa/
 
 # The ready scenes keep all of their files, whatever the folders are called
 !scenes/library/**
+
+# The built website
+site/dist/
+.vercel/
+.env*

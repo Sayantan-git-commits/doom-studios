@@ -1,0 +1,9 @@
+# Vercel gets only what the website is built from, never the studio itself
+/*
+!/site
+!/lib3d
+!/scenes
+!/vercel.json
+/scenes/library
+/site/dist
+/site/node_modules

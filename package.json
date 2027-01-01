@@ -1,5 +1,6 @@
 {
   "name": "doom-studio-node-tools",
+  "license": "MIT",
   "private": true,
   "description": "Node tools the Studio server runs: browser renders and checks. The polygon library used by editor-ops.js is in vendor/.",
   "dependencies": {

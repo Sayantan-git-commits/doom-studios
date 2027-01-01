@@ -1,0 +1,7 @@
+{
+  "name": "doom-studios-site",
+  "private": true,
+  "type": "module",
+  "scripts": { "build": "node build.mjs", "check": "node checks.mjs" },
+  "dependencies": { "esbuild": "0.28.2" }
+}
